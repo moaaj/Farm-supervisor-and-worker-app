@@ -1,0 +1,12 @@
+{
+  "name": "project-root",
+  "private": true,
+  "description": "Run Farm-supervisor or Worker from the repo root without cd.",
+  "scripts": {
+    "start": "npm run farm",
+    "farm": "npm --prefix Farm-supervisor run dev",
+    "farm:api": "npm --prefix Farm-supervisor run backend",
+    "worker": "npm --prefix worker start",
+    "worker:api": "npm --prefix worker run server"
+  }
+}

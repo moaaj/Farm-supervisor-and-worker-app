@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Secrets & local env (never commit)
+.env
+.env.*
+!.env.example
+
+# Expo / Metro
+.expo/
+**/.expo/
+dist/
+web-build/
+.metro-health-check*
+
+# Logs & debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# TypeScript
+*.tsbuildinfo
+
+# Testing / coverage
+coverage/
+
+# Native build outputs (regenerated locally)
+**/android/app/build/
+**/android/build/
+**/android/.gradle/
+**/ios/Pods/
+**/ios/build/
+
+# Certificates / keystores
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Optional local tooling
+.turbo/
+.cache/

@@ -1,0 +1,328 @@
+const express = require("express");
+const http = require("http");
+const cors = require("cors");
+require("dotenv").config();
+const { setupSocket } = require("./src/realtime/socket");
+const realtimeEmitter = require("./src/realtime/event-emitter");
+const { startOutboxDispatcher } = require("./src/modules/tasks/outbox.dispatcher");
+const pool = require("./db/config");
+const logger = require("./src/infra/logging/logger");
+const metrics = require("./src/infra/monitoring/metrics.service");
+const { evaluateAlerts } = require("./src/infra/monitoring/alerts.service");
+const queueService = require("./src/infra/queue/queue.service");
+const jobTracker = require("./src/infra/queue/job-tracker.service");
+const cacheService = require("./src/infra/cache/cache.service");
+const aiService = require("./src/modules/ai/ai.service");
+const { registerPhotoProcessingWorker } = require("./src/modules/tasks/photo-processing.worker");
+const featureFlags = require("./src/infra/feature-flags/feature-flags.service");
+const { withFeatureFlag } = require("./src/middleware/feature-flag");
+const { mountVersionedApi, createVersionRouter } = require("./src/api/versioning");
+const requestContext = require("./src/middleware/request-context");
+const requestLogger = require("./src/middleware/request-logger");
+const requestTimeout = require("./src/middleware/request-timeout");
+const errorHandler = require("./src/middleware/error-handler");
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+const HOST = process.env.HOST || "0.0.0.0";
+const server = http.createServer(app);
+let isShuttingDown = false;
+
+const allowedOrigins = (process.env.CORS_ORIGIN || process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+// Socket.IO: centralized room and event setup
+const io = setupSocket(server);
+app.set("io", io);
+realtimeEmitter.setSocketIo(io);
+startOutboxDispatcher(io);
+registerPhotoProcessingWorker();
+jobTracker.registerDeadLetterSync();
+
+// Middleware
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (!allowedOrigins.length) return callback(null, true);
+      if (allowedOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+    credentials: true,
+  }),
+);
+app.use(express.json({ limit: "10mb" })); // Allow large base64 profile images
+app.use(requestContext);
+app.use(requestTimeout());
+app.use(requestLogger);
+
+// Import routes
+const dashboardRoutes = require("./routes/dashboard");
+const tasksRoutes = require("./routes/tasks");
+const authRoutes = require("./routes/auth");
+const { createUsersRouter } = require("./routes/users");
+const workersRoutes = require("./routes/workers");
+const assetsRoutes = require("./routes/assets");
+const areasRoutes = require("./routes/areas");
+const aiChatRoutes = require("./routes/ai-chat");
+const recommendWorkersRoutes = require("./routes/recommend-workers");
+const tasksDomainRoutes = require("./src/modules/tasks/tasks.route");
+const aiDomainRoutes = require("./src/modules/ai/ai.route");
+const workersDomainRoutes = require("./src/modules/workers/workers.route");
+
+const usersRouter = createUsersRouter();
+
+function buildApiRouters() {
+  // Legacy router keeps current paths intact for old mobile app builds.
+  const legacyRouter = createVersionRouter([
+    { path: "/dashboard", router: dashboardRoutes },
+    { path: "/tasks", router: tasksRoutes },
+    { path: "/auth", router: authRoutes },
+    { path: "/supervisor", router: authRoutes },
+    { path: "/users", router: usersRouter },
+    { path: "/workers", router: workersRoutes },
+    { path: "/assets", router: assetsRoutes },
+    { path: "/areas", router: areasRoutes },
+    { path: "/ai-chat", router: aiChatRoutes },
+    { path: "/recommend-workers", router: recommendWorkersRoutes },
+    { path: "/domain/tasks", router: tasksDomainRoutes },
+    { path: "/domain/ai", router: aiDomainRoutes },
+    { path: "/domain/workers", router: workersDomainRoutes },
+  ]);
+
+  // v1 mirrors legacy behavior.
+  const v1Router = createVersionRouter([
+    { path: "/dashboard", router: dashboardRoutes },
+    { path: "/tasks", router: tasksRoutes },
+    { path: "/auth", router: authRoutes },
+    { path: "/supervisor", router: authRoutes },
+    { path: "/users", router: usersRouter },
+    { path: "/workers", router: workersRoutes },
+    { path: "/assets", router: assetsRoutes },
+    { path: "/areas", router: areasRoutes },
+    { path: "/ai-chat", router: aiChatRoutes },
+    { path: "/recommend-workers", router: recommendWorkersRoutes },
+    { path: "/domain/tasks", router: tasksDomainRoutes },
+    { path: "/domain/ai", router: aiDomainRoutes },
+    { path: "/domain/workers", router: workersDomainRoutes },
+  ]);
+
+  // v2 can be gradually enabled by feature flags.
+  const v2Router = createVersionRouter([
+    { path: "/dashboard", router: dashboardRoutes },
+    { path: "/tasks", router: tasksRoutes },
+    { path: "/auth", router: authRoutes },
+    { path: "/supervisor", router: authRoutes },
+    { path: "/users", router: usersRouter },
+    { path: "/workers", router: workersRoutes },
+    { path: "/assets", router: assetsRoutes },
+    { path: "/areas", router: areasRoutes },
+    {
+      path: "/ai-chat",
+      router: express.Router().use(
+        "/",
+        withFeatureFlag("aiV2Responses", aiChatRoutes, aiChatRoutes),
+      ),
+    },
+    {
+      path: "/recommend-workers",
+      router: express.Router().use(
+        "/",
+        withFeatureFlag("workerRecommendationsV2", recommendWorkersRoutes, recommendWorkersRoutes),
+      ),
+    },
+    { path: "/domain/tasks", router: tasksDomainRoutes },
+    { path: "/domain/ai", router: aiDomainRoutes },
+    { path: "/domain/workers", router: workersDomainRoutes },
+  ]);
+  return { legacyRouter, v1Router, v2Router };
+}
+
+mountVersionedApi(app, buildApiRouters);
+
+app.get("/api/feature-flags", async (_req, res, next) => {
+  try {
+    res.json(await featureFlags.getAllFlags());
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/feature-flags/:name", async (req, res, next) => {
+  try {
+    const name = req.params.name;
+    const enabled = Boolean(req.body?.enabled);
+    const all = await featureFlags.setOverride(name, enabled);
+    res.json({ success: true, name, enabled, runtimeOverrides: all });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Health check (liveness)
+app.get(["/health", "/api/health"], (req, res) => {
+  const queueStats = queueService.getQueueStats();
+  const snapshot = metrics.getSnapshot();
+  res.json({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+    requestId: req.requestId || req.correlationId || null,
+    uptimeSec: Math.floor(process.uptime()),
+    queue: {
+      mode: queueStats.mode,
+      pending: queueStats.pending,
+      deadLetterSize: queueStats.deadLetterSize,
+    },
+    cache: cacheService.getCacheHealth(),
+    metrics: {
+      requestsTotal: snapshot.counters.requestsTotal,
+      errorsTotal: snapshot.counters.errorsTotal,
+      errorRate: snapshot.rates.errorRate,
+      p95Ms: snapshot.latency.p95Ms,
+    },
+    aiCircuitBreaker: aiService.getAiCircuitState ? aiService.getAiCircuitState() : null,
+  });
+});
+
+// Readiness check (dependencies)
+app.get(["/ready", "/api/ready"], async (_req, res) => {
+  if (isShuttingDown) {
+    return res.status(503).json({
+      status: "not_ready",
+      reason: "shutting_down",
+      timestamp: new Date().toISOString(),
+    });
+  }
+  try {
+    await pool.query("SELECT 1");
+    const cache = cacheService.getCacheHealth();
+    res.json({
+      status: "ready",
+      db: "up",
+      cache,
+      queue: queueService.getQueueStats(),
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    logger.error("readiness_check_failed", { error: error?.message || "unknown" });
+    res.status(503).json({
+      status: "not_ready",
+      db: "down",
+      error: error?.message || "dependency failure",
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
+app.get("/api/metrics", (_req, res) => {
+  const queueStats = queueService.getQueueStats();
+  res.json({
+    app: metrics.getSnapshot(),
+    queue: queueStats,
+    alerts: evaluateAlerts(queueStats),
+    aiCircuitBreaker: aiService.getAiCircuitState ? aiService.getAiCircuitState() : null,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Centralized error handler
+app.use(errorHandler);
+
+async function startServer() {
+  try {
+    if (typeof pool.verifyConnection === "function") {
+      await pool.verifyConnection(Number(process.env.DB_CONNECT_RETRIES || 5));
+    } else {
+      await pool.query("SELECT 1");
+    }
+  } catch (error) {
+    logger.error("db_bootstrap_connection_failed", {
+      error: error?.message || "unknown",
+    });
+    process.exit(1);
+  }
+
+  // Start server (http + Socket.IO)
+  server.listen(PORT, HOST, () => {
+    logger.info("server_started", {
+      host: HOST,
+      port: PORT,
+      endpoints: {
+        health: `/health`,
+        ready: `/ready`,
+        metrics: `/api/metrics`,
+      },
+      corsOrigins: allowedOrigins.length ? allowedOrigins : ["*"],
+    });
+  });
+}
+
+startServer().catch((error) => {
+  logger.error("server_startup_failed", {
+    error: error?.message || "unknown",
+  });
+  process.exit(1);
+});
+
+server.on("error", (err) => {
+  if (err.code === "EADDRINUSE") {
+    logger.error("port_in_use", {
+      port: PORT,
+      message: "Port already in use",
+      hint: "Windows: netstat -ano | findstr :3001 then taskkill /PID <pid> /F",
+    });
+    process.exit(1);
+  }
+  throw err;
+});
+
+setInterval(() => {
+  evaluateAlerts(queueService.getQueueStats());
+}, Number(process.env.ALERT_EVALUATION_INTERVAL_MS || 15000));
+
+app.get("/api/lifecycle", (_req, res) => {
+  res.json({
+    shuttingDown: isShuttingDown,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  logger.warn("graceful_shutdown_started", { signal });
+
+  // Stop accepting new connections and allow rolling update handoff.
+  server.close(async () => {
+    try {
+      await pool.end();
+      logger.info("graceful_shutdown_complete", { signal });
+      process.exit(0);
+    } catch (error) {
+      logger.error("graceful_shutdown_failed", {
+        signal,
+        error: error?.message || "unknown",
+      });
+      process.exit(1);
+    }
+  });
+
+  // Force-exit guard in case long keep-alive clients block close.
+  setTimeout(() => {
+    logger.error("graceful_shutdown_timeout", { signal });
+    process.exit(1);
+  }, Number(process.env.SHUTDOWN_FORCE_EXIT_MS || 20000)).unref();
+}
+
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+process.on("uncaughtException", (error) => {
+  logger.error("uncaught_exception", { error: error?.stack || error?.message || String(error) });
+});
+process.on("unhandledRejection", (reason) => {
+  logger.error("unhandled_rejection", {
+    error: reason instanceof Error ? reason.stack || reason.message : String(reason),
+  });
+});
