@@ -1,17 +1,12 @@
 const tasksRepository = require("./tasks.repository");
 const workerRecommendationService = require("../workers/workerRecommendation.service");
 const cache = require("../../infra/cache/cache.service");
+const { parsePagination, buildPaginationMeta } = require("../../infra/http/pagination");
 
 const STATUS = {
   PENDING: "Pending",
   IN_PROGRESS: "In Progress",
   COMPLETED: "Completed",
-};
-
-const VALID_NEXT = {
-  [STATUS.PENDING]: [STATUS.IN_PROGRESS],
-  [STATUS.IN_PROGRESS]: [STATUS.COMPLETED],
-  [STATUS.COMPLETED]: [],
 };
 
 function mapTaskEntity(task, photos = [], aiInsights = []) {
@@ -42,12 +37,20 @@ function deriveAiInsights(task) {
   return insights;
 }
 
-async function listTasks(filters) {
-  const cacheKey = `tasks:list:${JSON.stringify(filters || {})}`;
+async function listTasks(filters = {}) {
+  const pagination = parsePagination(filters, { defaultLimit: 25, maxLimit: 100 });
+  const cacheKey = `tasks:list:${JSON.stringify({ ...filters, page: pagination.page, limit: pagination.limit })}`;
   const cached = await cache.get(cacheKey);
   if (cached) return cached;
-  const tasks = await tasksRepository.findAll(filters);
-  const mapped = tasks.map((task) => mapTaskEntity(task, [], deriveAiInsights(task)));
+
+  const [tasks, total] = await Promise.all([
+    tasksRepository.findAll({ ...filters, page: pagination.page, limit: pagination.limit }),
+    tasksRepository.countAll(filters),
+  ]);
+  const mapped = {
+    data: tasks.map((task) => mapTaskEntity(task, [], deriveAiInsights(task))),
+    ...buildPaginationMeta({ page: pagination.page, limit: pagination.limit, total }),
+  };
   await cache.set(cacheKey, mapped, 20);
   return mapped;
 }
@@ -105,18 +108,6 @@ async function updateTaskStatus(taskId, status, progress, workerId, expectedUpda
     throw new Error("workerId is required");
   }
 
-  const current = await tasksRepository.findById(taskId);
-  if (!current) return { kind: "not_found", data: null };
-
-  const allowed = VALID_NEXT[current.status] || [];
-  if (!allowed.includes(normalizedStatus)) {
-    return {
-      kind: "invalid_transition",
-      data: null,
-      message: `Invalid transition: ${current.status} -> ${normalizedStatus}`,
-    };
-  }
-
   let nextProgress = progress;
   if (normalizedStatus === STATUS.COMPLETED) nextProgress = 100;
   if (normalizedStatus === STATUS.PENDING) nextProgress = 0;
@@ -130,6 +121,9 @@ async function updateTaskStatus(taskId, status, progress, workerId, expectedUpda
     expectedUpdatedAt,
   );
 
+  if (result.kind === "invalid_transition") {
+    return { kind: "invalid_transition", data: null, message: result.message };
+  }
   if (result.kind !== "updated") {
     return { kind: result.kind, data: null };
   }
@@ -141,8 +135,16 @@ async function updateTaskStatus(taskId, status, progress, workerId, expectedUpda
   return { kind: "updated", data: mapTaskEntity(updated, [], deriveAiInsights(updated)) };
 }
 
-async function getTaskPhotos(taskId) {
-  return tasksRepository.findTaskPhotos(taskId);
+async function getTaskPhotos(taskId, query = {}) {
+  const pagination = parsePagination(query, { defaultLimit: 20, maxLimit: 100 });
+  const [photos, total] = await Promise.all([
+    tasksRepository.findTaskPhotos(taskId, pagination),
+    tasksRepository.countTaskPhotos(taskId),
+  ]);
+  return {
+    data: photos,
+    ...buildPaginationMeta({ page: pagination.page, limit: pagination.limit, total }),
+  };
 }
 
 async function notifyPhotoUploaded(taskId, photo) {

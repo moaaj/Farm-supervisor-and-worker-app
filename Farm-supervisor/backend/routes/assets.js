@@ -2,13 +2,14 @@ const express = require("express");
 const router = express.Router();
 const pool = require("../db/config");
 const { parsePagination, buildPaginationMeta } = require("../src/infra/http/pagination");
+const { ASSET_COLUMNS } = require("../db/column-lists");
 
 router.get("/", async (req, res) => {
   try {
     const { status, category, location } = req.query;
     const { page, limit, offset } = parsePagination(req.query, { defaultLimit: 25, maxLimit: 100 });
     const params = [];
-    let query = "SELECT * FROM assets WHERE 1=1";
+    let query = `SELECT ${ASSET_COLUMNS} FROM assets WHERE 1=1`;
     let countQuery = "SELECT COUNT(*)::int AS total FROM assets WHERE 1=1";
     if (status) {
       params.push(status);
@@ -44,7 +45,10 @@ router.get("/", async (req, res) => {
 // GET asset by ID
 router.get("/:id", async (req, res) => {
   try {
-    const result = await pool.query("SELECT * FROM assets WHERE id = $1", [req.params.id]);
+    const result = await pool.query(
+      `SELECT ${ASSET_COLUMNS} FROM assets WHERE id = $1`,
+      [req.params.id],
+    );
     if (result.rows.length === 0) return res.status(404).json({ success: false, message: "Asset not found" });
     res.json({ success: true, data: result.rows[0] });
   } catch (error) {
@@ -61,7 +65,7 @@ router.post("/", async (req, res) => {
     const result = await pool.query(
       `INSERT INTO assets (name, type, status, category, location)
        VALUES ($1, $2, $3, $4, $5)
-       RETURNING *`,
+       RETURNING ${ASSET_COLUMNS}`,
       [assetName, assetType || null, status || "Available", category || null, location || null],
     );
     res.status(201).json({ success: true, message: "Asset created successfully", data: result.rows[0] });
@@ -83,7 +87,7 @@ router.put("/:id", async (req, res) => {
            status = COALESCE($4, status),
            location = COALESCE($5, location)
        WHERE id = $6
-       RETURNING *`,
+       RETURNING ${ASSET_COLUMNS}`,
       [assetName, assetType, category, status, location, req.params.id],
     );
     if (result.rows.length === 0) return res.status(404).json({ success: false, message: "Asset not found" });

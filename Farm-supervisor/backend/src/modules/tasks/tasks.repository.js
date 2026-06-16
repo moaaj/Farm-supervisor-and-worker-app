@@ -1,6 +1,14 @@
 const pool = require("../../../db/config");
+const { parsePagination } = require("../../infra/http/pagination");
+const { TASK_ROW_COLUMNS, TASK_ROW_COLUMNS_T, TASK_PHOTO_LIST_COLUMNS } = require("../../../db/column-lists");
 
-async function findAll(filters = {}) {
+const STATUS_FLOW = {
+  Pending: ["In Progress"],
+  "In Progress": ["Completed"],
+  Completed: [],
+};
+
+function buildListWhere(filters = {}) {
   const { status, priority, search, assignedToId } = filters;
   const params = [];
   let i = 1;
@@ -24,28 +32,54 @@ async function findAll(filters = {}) {
     i += 1;
   }
 
+  return { where, params };
+}
+
+async function findAll(filters = {}) {
+  const { where, params } = buildListWhere(filters);
+  const { limit, offset } = parsePagination(filters, { defaultLimit: 25, maxLimit: 100 });
+
   const query = `
     SELECT
-      t.*,
-      w.full_name AS assigned_to_name,
+      ${TASK_ROW_COLUMNS_T},
+      w.full_name AS assigned_to_name_resolved,
       s.full_name AS created_by_name
     FROM tasks t
     LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
     LEFT JOIN users s ON s.id = t.created_by_supervisor_id AND s.role = 'supervisor'
     ${where}
     ORDER BY t.created_at DESC
+    LIMIT $${params.length + 1} OFFSET $${params.length + 2}
   `;
 
-  const result = await pool.query(query, params);
-  return result.rows;
+  const result = await pool.query(query, [...params, limit, offset]);
+  return result.rows.map((row) => ({
+    ...row,
+    assigned_to_name: row.assigned_to_name_resolved || row.assigned_to_name,
+    assigned_to_name_resolved: undefined,
+  }));
+}
+
+async function countAll(filters = {}) {
+  const { where, params } = buildListWhere(filters);
+  const result = await pool.query(
+    `
+      SELECT COUNT(*)::int AS total
+      FROM tasks t
+      LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
+      ${where}
+    `,
+    params,
+  );
+  return result.rows[0]?.total || 0;
 }
 
 async function findById(taskId) {
   const result = await pool.query(
     `
       SELECT
-        t.*,
-        w.full_name AS assigned_to_name,
+        ${TASK_ROW_COLUMNS_T},
+        w.full_name AS assigned_to_name_resolved,
         s.full_name AS created_by_name
       FROM tasks t
       LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
@@ -54,7 +88,13 @@ async function findById(taskId) {
     `,
     [Number(taskId)],
   );
-  return result.rows[0] || null;
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    ...row,
+    assigned_to_name: row.assigned_to_name_resolved || row.assigned_to_name,
+    assigned_to_name_resolved: undefined,
+  };
 }
 
 async function findByClientRequestId(clientRequestId) {
@@ -62,8 +102,8 @@ async function findByClientRequestId(clientRequestId) {
   const result = await pool.query(
     `
       SELECT
-        t.*,
-        w.full_name AS assigned_to_name,
+        ${TASK_ROW_COLUMNS_T},
+        w.full_name AS assigned_to_name_resolved,
         s.full_name AS created_by_name
       FROM tasks t
       LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
@@ -73,7 +113,13 @@ async function findByClientRequestId(clientRequestId) {
     `,
     [clientRequestId],
   );
-  return result.rows[0] || null;
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    ...row,
+    assigned_to_name: row.assigned_to_name_resolved || row.assigned_to_name,
+    assigned_to_name_resolved: undefined,
+  };
 }
 
 async function create(payload) {
@@ -84,20 +130,15 @@ async function create(payload) {
     if (payload.clientRequestId) {
       const existing = await client.query(
         `
-          SELECT
-            t.*,
-            w.full_name AS assigned_to_name,
-            s.full_name AS created_by_name
+          SELECT ${TASK_ROW_COLUMNS_T}
           FROM tasks t
-          LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
-          LEFT JOIN users s ON s.id = t.created_by_supervisor_id AND s.role = 'supervisor'
           WHERE t.client_request_id = $1
           LIMIT 1
         `,
         [payload.clientRequestId],
       );
       if (existing.rows[0]) {
-        await client.query("COMMIT");
+        await client.query("ROLLBACK");
         return { task: existing.rows[0], created: false };
       }
     }
@@ -114,7 +155,7 @@ async function create(payload) {
           $6, $7, $8, $9,
           $10, $11, $12, $13, $14, $15
         )
-        RETURNING *
+        RETURNING ${TASK_ROW_COLUMNS}
       `,
       [
         payload.title,
@@ -169,7 +210,7 @@ async function updateStatus(taskId, status, progress, workerId, expectedUpdatedA
     await client.query("BEGIN");
     const current = await client.query(
       `
-        SELECT *
+        SELECT id, status, assigned_to_id, updated_at
         FROM tasks
         WHERE id = $1
         FOR UPDATE
@@ -178,12 +219,12 @@ async function updateStatus(taskId, status, progress, workerId, expectedUpdatedA
     );
     const currentTask = current.rows[0];
     if (!currentTask) {
-      await client.query("COMMIT");
+      await client.query("ROLLBACK");
       return { kind: "not_found", task: null };
     }
 
     if (Number(currentTask.assigned_to_id) !== Number(workerId)) {
-      await client.query("COMMIT");
+      await client.query("ROLLBACK");
       return { kind: "forbidden", task: null };
     }
 
@@ -191,8 +232,20 @@ async function updateStatus(taskId, status, progress, workerId, expectedUpdatedA
       expectedUpdatedAt &&
       new Date(currentTask.updated_at).getTime() !== new Date(expectedUpdatedAt).getTime()
     ) {
-      await client.query("COMMIT");
+      await client.query("ROLLBACK");
       return { kind: "conflict", task: null };
+    }
+
+    if (status !== currentTask.status) {
+      const allowedNext = STATUS_FLOW[currentTask.status] || [];
+      if (!allowedNext.includes(status)) {
+        await client.query("ROLLBACK");
+        return {
+          kind: "invalid_transition",
+          task: null,
+          message: `Invalid transition: ${currentTask.status} -> ${status}`,
+        };
+      }
     }
 
     const result = await client.query(
@@ -202,7 +255,7 @@ async function updateStatus(taskId, status, progress, workerId, expectedUpdatedA
             progress = COALESCE($2, progress),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $3
-        RETURNING *
+        RETURNING ${TASK_ROW_COLUMNS}
       `,
       [status, progress, Number(taskId)],
     );
@@ -233,20 +286,7 @@ async function updateStatus(taskId, status, progress, workerId, expectedUpdatedA
 }
 
 async function findByIdWithRelationships(taskId) {
-  const result = await pool.query(
-    `
-      SELECT
-        t.*,
-        w.full_name AS assigned_to_name,
-        s.full_name AS created_by_name
-      FROM tasks t
-      LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
-      LEFT JOIN users s ON s.id = t.created_by_supervisor_id AND s.role = 'supervisor'
-      WHERE t.id = $1
-    `,
-    [Number(taskId)],
-  );
-  return result.rows[0] || null;
+  return findById(taskId);
 }
 
 async function dequeuePendingOutbox(limit = 50) {
@@ -300,26 +340,40 @@ async function findSupervisorId() {
   return result.rows[0]?.id || null;
 }
 
-async function findTaskPhotos(taskId) {
+async function findTaskPhotos(taskId, { page, limit, offset } = {}) {
   try {
+    const pagination = parsePagination({ page, limit, offset }, { defaultLimit: 20, maxLimit: 100 });
     const result = await pool.query(
       `
-        SELECT id, task_id, image_url, caption, worker_id, worker_name, created_at
+        SELECT ${TASK_PHOTO_LIST_COLUMNS}
         FROM task_photos
         WHERE task_id = $1
         ORDER BY created_at DESC
+        LIMIT $2 OFFSET $3
       `,
-      [Number(taskId)],
+      [Number(taskId), pagination.limit, pagination.offset],
     );
     return result.rows;
   } catch {
-    // `task_photos` table may not exist yet in legacy deployments.
     return [];
+  }
+}
+
+async function countTaskPhotos(taskId) {
+  try {
+    const result = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM task_photos WHERE task_id = $1`,
+      [Number(taskId)],
+    );
+    return result.rows[0]?.total || 0;
+  } catch {
+    return 0;
   }
 }
 
 module.exports = {
   findAll,
+  countAll,
   findById,
   findByClientRequestId,
   create,
@@ -327,6 +381,7 @@ module.exports = {
   findByIdWithRelationships,
   findSupervisorId,
   findTaskPhotos,
+  countTaskPhotos,
   dequeuePendingOutbox,
   markOutboxProcessed,
   markOutboxFailedAttempt,

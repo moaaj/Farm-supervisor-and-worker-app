@@ -1,7 +1,8 @@
 const rateLimit = require("express-rate-limit");
 
 function keyByUserOrIp(req) {
-  return String(req.userId || req.get("x-user-id") || req.ip || "unknown");
+  const ip = rateLimit.ipKeyGenerator(req);
+  return String(req.userId || req.get("x-user-id") || ip || "unknown");
 }
 
 const apiRateLimit = rateLimit({
@@ -16,6 +17,19 @@ const apiRateLimit = rateLimit({
   },
 });
 
+const authRateLimit = rateLimit({
+  windowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000),
+  max: Number(process.env.AUTH_RATE_LIMIT_MAX || 20),
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => rateLimit.ipKeyGenerator(req),
+  message: {
+    success: false,
+    message: "Too many authentication attempts. Please try again later.",
+  },
+});
+
 module.exports = {
   apiRateLimit,
+  authRateLimit,
 };

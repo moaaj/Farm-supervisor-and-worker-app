@@ -4,12 +4,17 @@
  */
 
 import { loginWithBackend } from '@/services/auth/authService';
-import { ApiError, apiRequest, apiUpload, setClientToken } from '@/services/http/apiClient';
+import { ApiError, apiRequest, setClientToken } from '@/services/http/apiClient';
+import * as FileSystem from 'expo-file-system/legacy';
+import { Platform } from 'react-native';
 
 let authToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 let lastHealthCheckAt = 0;
 let lastHealthOk = false;
+
+const DEFAULT_TASK_PAGE_SIZE = 50;
+const MAX_TASK_PAGE_SIZE = 100;
 
 export const setAuthToken = (token: string | null) => {
   authToken = token;
@@ -44,6 +49,42 @@ const apiCall = async (endpoint: string, options: RequestInit = {}): Promise<any
     }
     throw error;
   }
+};
+
+async function imageUriToBase64(photoUri: string): Promise<string> {
+  if (photoUri.startsWith('data:')) return photoUri;
+
+  if (Platform.OS === 'web') {
+    const response = await fetch(photoUri);
+    const blob = await response.blob();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read image for upload'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  const base64 = await FileSystem.readAsStringAsync(photoUri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  const ext = photoUri.split('.').pop()?.toLowerCase() || 'jpeg';
+  const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+  return `data:${mime};base64,${base64}`;
+}
+
+type TaskListParams = {
+  status?: string;
+  category?: string;
+  workerId?: string;
+  page?: number;
+  limit?: number;
+  fetchAll?: boolean;
+};
+
+type PhotoListParams = {
+  page?: number;
+  limit?: number;
 };
 
 // ============ AUTH API (optional helpers; AuthContext talks directly to /workers) ============
@@ -82,8 +123,13 @@ export const authAPI = {
 
 // ============ TASKS API ============
 export const tasksAPI = {
-  getAll: (params?: { status?: string; category?: string }) => {
-    const query = params ? `?${new URLSearchParams(params)}` : '';
+  getAll: (params?: { status?: string; category?: string; page?: number; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.append('status', params.status);
+    if (params?.category) sp.append('category', params.category);
+    if (params?.page) sp.append('page', String(params.page));
+    sp.append('limit', String(params?.limit ?? DEFAULT_TASK_PAGE_SIZE));
+    const query = sp.toString() ? `?${sp.toString()}` : '';
     return apiCall(`/tasks${query}`);
   },
 
@@ -117,37 +163,54 @@ export const tasksAPI = {
 
 // ============ PHOTOS API ============
 export const photosAPI = {
+  /** POST /api/tasks/:id/photos — JSON body with base64 imageUri (Farm-supervisor backend). */
   upload: async (
     photoUri: string,
     taskId: string,
     caption?: string,
     latitude?: number,
-    longitude?: number
+    longitude?: number,
+    options?: {
+      workerId?: string;
+      workerName?: string;
+      aiResult?: { verified?: boolean; confidence?: number };
+      gpsVerified?: boolean;
+      gpsDistance?: number | null;
+    },
   ) => {
-    const formData = new FormData();
-    
-    // Get file extension
-    const uriParts = photoUri.split('.');
-    const fileType = uriParts[uriParts.length - 1];
+    const imageUri = await imageUriToBase64(photoUri);
+    const hasGps = latitude !== undefined && longitude !== undefined;
 
-    formData.append('photo', {
-      uri: photoUri,
-      type: `image/${fileType}`,
-      name: `work_photo_${Date.now()}.${fileType}`,
-    } as any);
-
-    formData.append('task_id', taskId);
-    if (caption) formData.append('caption', caption);
-    if (latitude !== undefined) formData.append('latitude', latitude.toString());
-    if (longitude !== undefined) formData.append('longitude', longitude.toString());
-
-    return apiUpload('/photos/upload', formData);
+    return apiCall(`/tasks/${taskId}/photos`, {
+      method: 'POST',
+      body: JSON.stringify({
+        imageUri,
+        caption: caption || '',
+        workerId: options?.workerId ?? null,
+        workerName: options?.workerName ?? null,
+        aiResult: options?.aiResult,
+        gpsVerified: options?.gpsVerified ?? (hasGps ? true : undefined),
+        gpsDistance: options?.gpsDistance ?? undefined,
+      }),
+    });
   },
 
-  getByTask: (taskId: string) => apiCall(`/photos/task/${taskId}`),
-  
-  getByWorker: (workerId: string) => apiCall(`/photos/worker/${workerId}`),
-  
+  getByTask: (taskId: string, params?: PhotoListParams) => {
+    const sp = new URLSearchParams();
+    if (params?.page) sp.append('page', String(params.page));
+    sp.append('limit', String(params?.limit ?? 20));
+    const query = sp.toString() ? `?${sp.toString()}` : '';
+    return apiCall(`/tasks/${taskId}/photos${query}`);
+  },
+
+  getByWorker: (workerId: string, params?: PhotoListParams) => {
+    const sp = new URLSearchParams();
+    if (params?.page) sp.append('page', String(params.page));
+    sp.append('limit', String(params?.limit ?? 20));
+    const query = sp.toString() ? `?${sp.toString()}` : '';
+    return apiCall(`/workers/${workerId}/photos${query}`);
+  },
+
   getById: (id: string) => apiCall(`/photos/${id}`),
 };
 
@@ -238,26 +301,60 @@ export const workersAPI = {
 // ============ JOBS API (backed by Farm-supervisor /api/tasks – worker sees tasks assigned_to_id=workerId) ============
 export const jobsAPI = {
   /** Get tasks for the current worker. Pass workerId so backend filters by assigned_to_id. */
-  getAll: async (params?: { status?: string; category?: string; workerId?: string }) => {
-    const sp = new URLSearchParams();
-    if (params?.status) sp.append('status', params.status);
-    if (params?.category) sp.append('category', params.category);
-    if (params?.workerId) sp.append('workerId', params.workerId);
-    const query = sp.toString() ? `?${sp.toString()}` : '';
-    const res = await apiCall(`/tasks${query}`);
-    // Farm-supervisor /api/tasks returns { success, data, ... }
-    return Array.isArray(res?.data) ? res.data : [];
+  getAll: async (params?: TaskListParams) => {
+    const pageSize = Math.min(
+      params?.limit ?? DEFAULT_TASK_PAGE_SIZE,
+      MAX_TASK_PAGE_SIZE,
+    );
+
+    const fetchPage = async (page: number) => {
+      const sp = new URLSearchParams();
+      if (params?.status) sp.append('status', params.status);
+      if (params?.category) sp.append('category', params.category);
+      if (params?.workerId) sp.append('workerId', params.workerId);
+      sp.append('page', String(page));
+      sp.append('limit', String(pageSize));
+      const query = sp.toString() ? `?${sp.toString()}` : '';
+      return apiCall(`/tasks${query}`);
+    };
+
+    const first = await fetchPage(params?.page ?? 1);
+    const firstData = Array.isArray(first?.data) ? first.data : [];
+
+    if (!params?.fetchAll) {
+      return firstData;
+    }
+
+    const totalPages = Number(first?.totalPages) || 1;
+    if (totalPages <= 1) {
+      return firstData;
+    }
+
+    const rest = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2)),
+    );
+    const combined = [...firstData];
+    for (const pageRes of rest) {
+      const rows = Array.isArray(pageRes?.data) ? pageRes.data : [];
+      combined.push(...rows);
+    }
+    return combined;
   },
   getById: async (id: string) => {
     const res = await apiCall(`/tasks/${id}`);
     return res?.data ?? res;
   },
 
-  /** Update task status/progress for a given task id. Status must use backend's casing. */
-  updateStatus: async (id: string, status: 'Pending' | 'In Progress' | 'Completed' | 'Cancelled', progress?: number) => {
+  /** Update task status/progress for a given task id. Status must use backend's casing. workerId is required by the backend. */
+  updateStatus: async (
+    id: string,
+    status: 'Pending' | 'In Progress' | 'Completed' | 'Cancelled',
+    progress?: number,
+    workerId?: string | number | null,
+  ) => {
     const res = await apiCall(`/tasks/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status, progress }),
+      body: JSON.stringify({ status, progress, workerId }),
     });
     return res?.data ?? res;
   },
@@ -292,4 +389,3 @@ export default {
   workers: workersAPI,
   healthCheck,
 };
-

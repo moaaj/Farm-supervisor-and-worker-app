@@ -1,12 +1,14 @@
 {
   "name": "worker-backend",
   "version": "1.0.0",
-  "description": "Worker backend utilities (DB init/seed)",
+  "description": "Worker backend utilities — thin DB client for shared farm_supervisor schema",
   "scripts": {
     "start": "node src/index.js",
     "dev": "node src/index.js",
-    "db:init": "node src/db/init.js",
-    "db:seed": "node src/db/seed.js"
+    "db:verify": "node db/verify-connection.js",
+    "db:init": "node ../../Farm-supervisor/backend/db/init.js",
+    "db:migrate:indexes": "node ../../Farm-supervisor/backend/db/migrations/20260608_add_performance_indexes.js",
+    "db:migrate:constraints": "node ../../Farm-supervisor/backend/db/migrations/20260609_add_constraints_and_remaining_indexes.js"
   },
   "dependencies": {
     "dotenv": "^16.6.1",

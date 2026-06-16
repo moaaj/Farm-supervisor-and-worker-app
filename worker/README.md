@@ -1,58 +1,37 @@
-# Welcome to your Expo app 👋
+# Worker app (Expo)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Field worker client for the farm platform. In production it talks to **Farm-supervisor/backend** (`EXPO_PUBLIC_API_URL`, port **3001**) — not `worker/server.js` (port 3010 stub).
+
+## Database
+
+The Worker app has **no separate database**. All persistence goes through the shared **`farm_supervisor`** PostgreSQL database owned by Farm-supervisor/backend.
+
+`worker/backend/` is a thin utility package (pool config, connection verify, migration runner). Use it only for local DB ops — not as the production API.
+
+```bash
+cd worker/backend
+npm install
+npm run db:verify                # test connection to farm_supervisor
+npm run db:migrate:indexes       # delegates to Farm-supervisor/backend migrations
+npm run db:migrate:constraints
+```
+
+Schema init: run `npm run db:init` from `Farm-supervisor/backend/` (or the equivalent script in `worker/backend/`).
 
 ## Get started
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## WebSocket (Socket.IO) – Worker & Supervisor apps
-
-The backend runs a Socket.IO server so both the **Worker app** and the **Supervisor app** get real-time updates.
-
-- **URL:** Set `API_BASE_URL` in `constants/config.ts`. The Socket URL is derived from it (same host, no `/api` path).
-- **Worker app (this repo):** Connects when a worker is logged in, joins room with their user ID, receives `newWork` when a task is assigned (`hooks/useRealtimeTasks.ts`).
-- **Supervisor app:** Use the same backend and Socket URL. Connect, emit `joinSupervisor`, listen for `jobAssigned` to refresh the task list. Reuse `hooks/useSupervisorSocket.ts` or copy the same logic.
-
-## Get a fresh project
-
-When you're ready, run:
-
 ```bash
-npm run reset-project
+cd worker
+npm install
+npm start             # starts Expo + Farm-supervisor API via start-with-backend.js
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_SOCKET_URL` to your machine's LAN IP when testing on a physical device.
 
-## Learn more
+## Proof upload
 
-To learn more about developing your project with Expo, look at the following resources:
+Work photos use **`POST /api/tasks/:id/photos`** with JSON `{ imageUri: "data:image/...;base64,..." }`. See `services/api.ts` (`photosAPI.upload`).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Realtime
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Socket.IO connects when a worker is logged in (`hooks/useRealtimeTasks.ts`). Use the same socket origin as the supervisor app (host without `/api`).

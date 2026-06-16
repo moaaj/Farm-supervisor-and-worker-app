@@ -1,4 +1,5 @@
 const pool = require("../../../db/config");
+const { AI_INSIGHT_COLUMNS } = require("../../../db/column-lists");
 const realtimeEmitter = require("../../realtime/event-emitter");
 const aiRepository = require("./ai.repository");
 const memoryStore = require("./memory.store");
@@ -124,7 +125,7 @@ async function persistInsight(taskId, insight) {
       task_id, insight_type, confidence, verified, summary, recommendations, metadata
     )
     VALUES ($1, $2, $3, $4, $5, $6, $7)
-    RETURNING *`,
+    RETURNING ${AI_INSIGHT_COLUMNS}`,
     [
       taskId,
       insight.type,

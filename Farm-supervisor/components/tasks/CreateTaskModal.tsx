@@ -1,0 +1,545 @@
+﻿import { IconSymbol } from '@/components/ui/icon-symbol';
+import { BLOCKS, TASK_SUBTYPES, TASK_TYPES } from '@/constants/taskForm';
+import type { useCreateTaskForm } from '@/hooks/useCreateTaskForm';
+import type { Asset, Worker } from '@/services/taskService';
+import { getPriorityColor } from '@/utils/taskFilters';
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import React from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { tasksScreenStyles as styles } from './tasksScreenStyles';
+
+type CreateTaskForm = ReturnType<typeof useCreateTaskForm>;
+
+interface CreateTaskModalProps {
+  visible: boolean;
+  modalHorizontalPadding: number;
+  workers: Worker[];
+  assets: Asset[];
+  workersError: string | null;
+  form: CreateTaskForm;
+  onClose: () => void;
+  onSubmit: () => void;
+}
+
+export function CreateTaskModal({
+  visible,
+  modalHorizontalPadding,
+  workers,
+  assets,
+  workersError,
+  form,
+  onClose,
+  onSubmit,
+}: CreateTaskModalProps) {
+  const {
+    taskType,
+    taskSubType,
+    priority,
+    startDate,
+    endDate,
+    selectedArea,
+    selectedAsset,
+    recommendedWorkers,
+    recommendedWorkersLoading,
+    selectedWorker,
+    submitting,
+    showStartDatePicker,
+    showEndDatePicker,
+    setPriority,
+    setStartDate,
+    setEndDate,
+    setSelectedArea,
+    setSelectedAsset,
+    setSelectedWorker,
+    setShowStartDatePicker,
+    setShowEndDatePicker,
+    handleTaskTypeSelect,
+    handleTaskSubtypeSelect,
+  } = form;
+
+  return (<Modal visible={visible} animationType="slide">
+        <SafeAreaView style={styles.modalContainer}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.modalContent,
+              { paddingHorizontal: modalHorizontalPadding },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+          >
+            {/* Header */}
+            <View style={styles.modalHeader}>
+              <TouchableOpacity
+                style={styles.closeButton}
+                onPress={() => {
+                  onClose();
+                }}
+              >
+                <IconSymbol name="chevron.left" size={24} color="#666" />
+              </TouchableOpacity>
+              <Text style={styles.modalTitle}>Create & Assign Task</Text>
+              <View style={{ width: 40 }} />
+            </View>
+
+            {/* Task Type */}
+            <Text style={styles.label}>Task Type </Text>
+            <View style={styles.verticalOptionsContainer}>
+              {TASK_TYPES.map((type) => (
+                <TouchableOpacity
+                  key={type}
+                  style={[
+                    styles.optionButton,
+                    taskType === type && styles.optionButtonActive,
+                  ]}
+                  onPress={() => handleTaskTypeSelect(type)}
+                >
+                  <Text
+                    style={[
+                      styles.optionText,
+                      taskType === type && styles.optionTextActive,
+                    ]}
+                  >
+                    {type}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Task Subtype */}
+            {taskType && TASK_SUBTYPES[taskType] && (
+              <>
+                <Text style={styles.label}>Task Detail </Text>
+                <View style={styles.verticalOptionsContainer}>
+                  {TASK_SUBTYPES[taskType].map((sub) => (
+                    <TouchableOpacity
+                      key={sub}
+                      style={[
+                        styles.optionButton,
+                        taskSubType === sub && styles.optionButtonActive,
+                      ]}
+                      onPress={() => handleTaskSubtypeSelect(sub)}
+                    >
+                      <Text
+                        style={[
+                          styles.optionText,
+                          taskSubType === sub && styles.optionTextActive,
+                        ]}
+                      >
+                        {sub}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
+
+            {/* Assign to Worker - AI recommendations for this specific task */}
+            <View style={styles.assignWorkerHeader}>
+              <Text style={styles.label}>Assign to Worker</Text>
+              {(recommendedWorkers.length > 0 || recommendedWorkersLoading) && (
+                <View style={styles.aiRecBadge}>
+                  <IconSymbol name="sparkles" size={12} color="#9C27B0" />
+                  <Text style={styles.aiRecBadgeText}>
+                    {recommendedWorkersLoading
+                      ? "Loading..."
+                      : "AI Recommended"}
+                  </Text>
+                </View>
+              )}
+            </View>
+            {recommendedWorkersLoading ? (
+              <View style={styles.workerLoadingBox}>
+                <ActivityIndicator size="small" color="#9C27B0" />
+                <Text style={styles.workerLoadingText}>
+                  Getting AI recommendations for this task...
+                </Text>
+              </View>
+            ) : workers.length === 0 && recommendedWorkers.length === 0 ? (
+              <View style={styles.workerEmptyBox}>
+                <Text style={styles.workerEmptyText}>
+                  {workersError ||
+                    "No workers available. Add workers in the Workers tab first."}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.verticalOptionsContainer}>
+                {(recommendedWorkers.length > 0
+                  ? recommendedWorkers
+                  : workers
+                ).map((worker, index) => (
+                  <TouchableOpacity
+                    key={worker.id}
+                    style={[
+                      styles.optionButton,
+                      selectedWorker?.id === worker.id &&
+                        styles.optionButtonActive,
+                      recommendedWorkers.length > 0 &&
+                        index === 0 &&
+                        styles.optionButtonAiTop,
+                      recommendedWorkers.length > 0 &&
+                        styles.workerOptionWithRec,
+                    ]}
+                    onPress={() => setSelectedWorker(worker)}
+                  >
+                    <View style={styles.workerOptionRow}>
+                      <View style={styles.workerOptionLeft}>
+                        <Text
+                          style={[
+                            styles.optionText,
+                            selectedWorker?.id === worker.id &&
+                              styles.optionTextActive,
+                          ]}
+                        >
+                          {worker.name}
+                        </Text>
+                        {recommendedWorkers.length > 0 &&
+                          worker.ai_recommendation && (
+                            <Text style={styles.aiRecText} numberOfLines={2}>
+                              {worker.ai_recommendation}
+                            </Text>
+                          )}
+                      </View>
+                      {recommendedWorkers.length > 0 && index === 0 && (
+                        <View style={styles.aiTopChip}>
+                          <Text style={styles.aiTopChipText}>Best</Text>
+                        </View>
+                      )}
+                      {recommendedWorkers.length > 0 && index > 0 && (
+                        <Text style={styles.aiScoreText}>
+                          {worker.suitability_score ?? 0}%
+                        </Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            {/* Selected Worker Summary */}
+            {selectedWorker && (
+              <View style={styles.summaryBox}>
+                <IconSymbol name="person.fill" size={16} color="#2E7D32" />
+                <Text style={styles.summaryText}>
+                  Assigned to: {selectedWorker.name}
+                </Text>
+              </View>
+            )}
+
+            {/* Priority */}
+            <Text style={styles.label}>Priority </Text>
+            <View style={styles.priorityContainer}>
+              {(["Low", "Medium", "High"] as const).map((p) => (
+                <TouchableOpacity
+                  key={p}
+                  style={[
+                    styles.priorityButton,
+                    priority === p && styles.priorityButtonActive,
+                    { borderColor: getPriorityColor(p) },
+                    priority === p && { backgroundColor: getPriorityColor(p) },
+                  ]}
+                  onPress={() => setPriority(p)}
+                >
+                  <Text
+                    style={[
+                      styles.priorityButtonText,
+                      priority === p && styles.priorityButtonTextActive,
+                    ]}
+                  >
+                    {p}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Start Date */}
+            <Text style={styles.label}>Start Date </Text>
+            {Platform.OS === "web" ? (
+              <View style={styles.dateInputContainer}>
+                <input
+                  type="date"
+                  value={startDate ? startDate.toISOString().split("T")[0] : ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value) {
+                      const date = new Date(value + "T00:00:00");
+                      if (!isNaN(date.getTime())) {
+                        setStartDate(date);
+                      }
+                    } else {
+                      setStartDate(null);
+                    }
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: 14,
+                    fontSize: 16,
+                    border: "none",
+                    outline: "none",
+                    backgroundColor: "transparent",
+                    color: "#333",
+                    cursor: "pointer",
+                  }}
+                />
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={styles.datePickerButton}
+                  onPress={() => setShowStartDatePicker(true)}
+                >
+                  <IconSymbol name="calendar" size={20} color="#2E7D32" />
+                  <Text
+                    style={[
+                      styles.datePickerButtonText,
+                      !startDate && styles.placeholderText,
+                    ]}
+                  >
+                    {startDate
+                      ? startDate.toLocaleDateString("en-US", {
+                          weekday: "short",
+                          year: "numeric",
+                          month: "short",
+                          day: "numeric",
+                        })
+                      : "Select start date"}
+                  </Text>
+                </TouchableOpacity>
+                {showStartDatePicker && (
+                  <DateTimePicker
+                    value={startDate || new Date()}
+                    mode="date"
+                    display={Platform.OS === "ios" ? "spinner" : "default"}
+                    onChange={(
+                      event: DateTimePickerEvent,
+                      selectedDate?: Date,
+                    ) => {
+                      setShowStartDatePicker(Platform.OS === "ios");
+                      if (event.type === "set" && selectedDate) {
+                        setStartDate(selectedDate);
+                        // Reset end date if it's before start date
+                        if (endDate && selectedDate > endDate) {
+                          setEndDate(null);
+                        }
+                      }
+                    }}
+                    minimumDate={new Date()}
+                  />
+                )}
+              </>
+            )}
+            {startDate && Platform.OS === "web" && (
+              <Text style={styles.dateDisplayText}>
+                âœ“{" "}
+                {startDate.toLocaleDateString("en-US", {
+                  weekday: "short",
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                })}
+              </Text>
+            )}
+
+            {/* End Date */}
+            <Text style={styles.label}>End Date </Text>
+            {Platform.OS === "web" ? (
+              <View style={styles.dateInputContainer}>
+                <input
+                  type="date"
+                  value={endDate ? endDate.toISOString().split("T")[0] : ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value) {
+                      const date = new Date(value + "T00:00:00");
+                      if (!isNaN(date.getTime())) {
+                        setEndDate(date);
+                      }
+                    } else {
+                      setEndDate(null);
+                    }
+                  }}
+                  min={
+                    startDate
+                      ? startDate.toISOString().split("T")[0]
+                      : undefined
+                  }
+                  style={{
+                    width: "100%",
+                    padding: 14,
+                    fontSize: 16,
+                    border: "none",
+                    outline: "none",
+                    backgroundColor: "transparent",
+                    color: "#333",
+                    cursor: "pointer",
+                  }}
+                />
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={styles.datePickerButton}
+                  onPress={() => setShowEndDatePicker(true)}
+                >
+                  <IconSymbol name="calendar" size={20} color="#2E7D32" />
+                  <Text
+                    style={[
+                      styles.datePickerButtonText,
+                      !endDate && styles.placeholderText,
+                    ]}
+                  >
+                    {endDate
+                      ? endDate.toLocaleDateString("en-US", {
+                          weekday: "short",
+                          year: "numeric",
+                          month: "short",
+                          day: "numeric",
+                        })
+                      : "Select end date"}
+                  </Text>
+                </TouchableOpacity>
+                {showEndDatePicker && (
+                  <DateTimePicker
+                    value={endDate || startDate || new Date()}
+                    mode="date"
+                    display={Platform.OS === "ios" ? "spinner" : "default"}
+                    onChange={(
+                      event: DateTimePickerEvent,
+                      selectedDate?: Date,
+                    ) => {
+                      setShowEndDatePicker(Platform.OS === "ios");
+                      if (event.type === "set" && selectedDate) {
+                        setEndDate(selectedDate);
+                      }
+                    }}
+                    minimumDate={startDate || new Date()}
+                  />
+                )}
+              </>
+            )}
+            {endDate && Platform.OS === "web" && (
+              <Text style={styles.dateDisplayText}>
+                âœ“{" "}
+                {endDate.toLocaleDateString("en-US", {
+                  weekday: "short",
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                })}
+              </Text>
+            )}
+
+            {/* Area / Block */}
+            <Text style={styles.label}>Area / Block </Text>
+
+            <View style={styles.blockContainer}>
+              <ScrollView
+                style={{ maxHeight: 200 }}
+                showsVerticalScrollIndicator
+                nestedScrollEnabled
+              >
+                {BLOCKS.map((block) => (
+                  <TouchableOpacity
+                    key={block.id}
+                    style={[
+                      styles.blockItem,
+                      selectedArea?.id === block.id && styles.blockItemActive,
+                    ]}
+                    onPress={() => setSelectedArea(block)}
+                  >
+                    <Text
+                      style={[
+                        styles.blockText,
+                        selectedArea?.id === block.id && styles.blockTextActive,
+                      ]}
+                    >
+                      {block.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* Asset / Equipment */}
+            <Text style={styles.label}>Asset / Equipment </Text>
+            <View style={styles.verticalOptionsContainer}>
+              {assets.map((asset) => (
+                <TouchableOpacity
+                  key={asset.id}
+                  style={[
+                    styles.optionButton,
+                    selectedAsset?.id === asset.id && styles.optionButtonActive,
+                  ]}
+                  onPress={() => setSelectedAsset(asset)}
+                >
+                  <Text
+                    style={[
+                      styles.optionText,
+                      selectedAsset?.id === asset.id && styles.optionTextActive,
+                    ]}
+                  >
+                    {asset.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Selected Asset Summary */}
+            {selectedAsset && (
+              <View style={styles.summaryBox}>
+                <IconSymbol name="wrench.fill" size={16} color="#2E7D32" />
+                <Text style={styles.summaryText}>
+                  Using: {selectedAsset.name}
+                </Text>
+              </View>
+            )}
+
+            {/* Create Button */}
+            <TouchableOpacity
+              style={[
+                styles.createTaskButton,
+                submitting && styles.buttonDisabled,
+              ]}
+              onPress={onSubmit}
+              disabled={submitting}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <IconSymbol
+                    name="checkmark.circle.fill"
+                    size={20}
+                    color="#FFFFFF"
+                  />
+                  <Text style={styles.createTaskButtonText}>
+                    Create & Assign Task
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* Cancel Button */}
+            <TouchableOpacity
+              style={styles.cancelButton}
+              onPress={() => {
+                onClose();
+              }}
+            >
+              <Text style={styles.cancelButtonText}>Cancel</Text>
+            </TouchableOpacity>
+
+            <View style={{ height: 40 }} />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+  );
+}

@@ -215,16 +215,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       setIsLoading(true);
       const requestedRole = data.role === 'supervisor' ? 'supervisor' : 'worker';
-      await apiRequest('/users', {
+      await apiRequest('/auth/signup', {
         method: 'POST',
         auth: false,
         body: {
-          name: data.name,
+          fullName: data.name,
           email: data.email,
           username: data.email?.split('@')[0],
           phone: data.phone,
           role: requestedRole,
-          position: 'Field Worker',
+          employeeCode: data.employee_id,
           skills: '',
           location: '',
           remarks: '',

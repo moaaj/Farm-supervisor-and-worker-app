@@ -2,8 +2,8 @@ const tasksService = require("./tasks.service");
 
 async function listTasks(req, res) {
   try {
-    const data = await tasksService.listTasks(req.query || {});
-    res.json({ success: true, data });
+    const result = await tasksService.listTasks(req.query || {});
+    res.json({ success: true, data: result.data, page: result.page, limit: result.limit, total: result.total, totalPages: result.totalPages });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message || "Failed to fetch tasks" });
   }
@@ -62,8 +62,8 @@ async function updateTaskStatus(req, res) {
 async function listTaskPhotos(req, res) {
   try {
     const { id } = req.params;
-    const data = await tasksService.getTaskPhotos(id);
-    res.json({ success: true, data });
+    const result = await tasksService.getTaskPhotos(id, req.query || {});
+    res.json({ success: true, data: result.data, page: result.page, limit: result.limit, total: result.total, totalPages: result.totalPages });
   } catch (error) {
     res.status(500).json({ success: false, error: "Failed to fetch task photos" });
   }

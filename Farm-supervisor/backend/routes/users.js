@@ -2,7 +2,29 @@ const express = require("express");
 const pool = require("../db/config");
 const { hashPassword } = require("../utils/auth");
 const { parsePagination, buildPaginationMeta } = require("../src/infra/http/pagination");
+const { requireAuth, requireRole } = require("../src/middleware/auth");
 const realtimeEmitter = require("../src/realtime/event-emitter");
+
+const TASK_STATS_SUBQUERY = `
+  SELECT
+    assigned_to_id,
+    COUNT(*) FILTER (WHERE status = 'Completed') AS completed_tasks,
+    COUNT(*) FILTER (WHERE status IN ('Pending', 'In Progress')) AS active_tasks,
+    COALESCE(SUM(
+      CASE
+        WHEN status = 'Completed' THEN
+          GREATEST(
+            EXTRACT(EPOCH FROM (updated_at - created_at)) / 3600.0,
+            1
+          )
+        ELSE 0
+      END
+    ), 0) AS hours_worked,
+    ROUND(COUNT(*) FILTER (WHERE status = 'Completed')::numeric / NULLIF(COUNT(*), 0) * 50) / 10 AS rating
+  FROM tasks
+  WHERE assigned_to_id IS NOT NULL
+  GROUP BY assigned_to_id
+`;
 
 const VALID_ROLES = ["worker", "supervisor"];
 
@@ -69,22 +91,7 @@ async function fetchUsers({ role, status, availability, location, id, page = 1, 
       COALESCE(stats.rating, 0) AS rating
      FROM users u
      LEFT JOIN workers w ON w.id = u.id
-     LEFT JOIN (
-      SELECT
-        assigned_to_id,
-        COUNT(*) FILTER (WHERE status = 'Completed') AS completed_tasks,
-        COUNT(*) FILTER (WHERE status IN ('Pending', 'In Progress')) AS active_tasks,
-        COALESCE(SUM(
-          GREATEST(
-            EXTRACT(EPOCH FROM (COALESCE(end_date, NOW())::timestamp - COALESCE(start_date, NOW())::timestamp)) / 3600.0,
-            1
-          )
-        ), 0) AS hours_worked,
-        ROUND(COUNT(*) FILTER (WHERE status = 'Completed')::numeric / NULLIF(COUNT(*), 0) * 50) / 10 AS rating
-      FROM tasks
-      WHERE assigned_to_id IS NOT NULL
-      GROUP BY assigned_to_id
-     ) stats ON stats.assigned_to_id = u.id
+     LEFT JOIN (${TASK_STATS_SUBQUERY}) stats ON stats.assigned_to_id = u.id
      ${where}
      ORDER BY u.id
      ${paginationSql}`,
@@ -164,7 +171,7 @@ function createUsersRouter(options = {}) {
     }
   });
 
-  router.post("/", async (req, res) => {
+  router.post("/", requireAuth, requireRole("supervisor"), async (req, res) => {
     try {
       const role = normalizeRole(defaultRole || req.body.role, "worker");
       if (!role) return res.status(400).json({ success: false, message: "Role must be worker or supervisor" });
@@ -174,7 +181,10 @@ function createUsersRouter(options = {}) {
       }
       const normalizedEmail = String(email).toLowerCase();
       const normalizedUsername = String(username || normalizedEmail.split("@")[0]).toLowerCase();
-      const existing = await pool.query("SELECT id FROM users WHERE email = $1 OR username = $2", [normalizedEmail, normalizedUsername]);
+      const existing = await pool.query(
+        "SELECT id FROM users WHERE lower(email) = $1 OR lower(username) = $2",
+        [normalizedEmail, normalizedUsername],
+      );
       if (existing.rows.length > 0) {
         return res.status(409).json({ success: false, message: "Email or username already exists" });
       }
@@ -216,7 +226,7 @@ function createUsersRouter(options = {}) {
     }
   });
 
-  router.put("/:id", async (req, res) => {
+  router.put("/:id", requireAuth, requireRole("supervisor"), async (req, res) => {
     try {
       const userId = Number(req.params.id);
       const roleResult = await pool.query("SELECT role FROM users WHERE id = $1", [userId]);
@@ -268,7 +278,7 @@ function createUsersRouter(options = {}) {
     }
   });
 
-  router.delete("/:id", async (req, res) => {
+  router.delete("/:id", requireAuth, requireRole("supervisor"), async (req, res) => {
     try {
       const role = defaultRole || req.query.role || null;
       const result = role

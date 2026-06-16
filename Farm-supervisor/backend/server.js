@@ -21,8 +21,10 @@ const requestContext = require("./src/middleware/request-context");
 const requestLogger = require("./src/middleware/request-logger");
 const requestTimeout = require("./src/middleware/request-timeout");
 const errorHandler = require("./src/middleware/error-handler");
+const { apiRateLimit } = require("./src/middleware/rate-limit");
 
 const app = express();
+const isProduction = process.env.NODE_ENV === "production";
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || "0.0.0.0";
 const server = http.createServer(app);
@@ -46,7 +48,12 @@ app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
-      if (!allowedOrigins.length) return callback(null, true);
+      if (!allowedOrigins.length) {
+        if (isProduction) {
+          return callback(new Error("CORS origin not configured for production"));
+        }
+        return callback(null, true);
+      }
       if (allowedOrigins.includes(origin)) return callback(null, true);
       return callback(new Error("Origin not allowed by CORS"));
     },
@@ -54,6 +61,7 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "10mb" })); // Allow large base64 profile images
+app.use("/api", apiRateLimit);
 app.use(requestContext);
 app.use(requestTimeout());
 app.use(requestLogger);
@@ -152,6 +160,18 @@ app.get("/api/feature-flags", async (_req, res, next) => {
 
 app.post("/api/feature-flags/:name", async (req, res, next) => {
   try {
+    const adminToken = process.env.FEATURE_FLAGS_ADMIN_TOKEN;
+    if (adminToken) {
+      const provided = String(req.get("x-admin-token") || "");
+      if (provided !== adminToken) {
+        return res.status(403).json({ success: false, error: "Forbidden" });
+      }
+    } else if (isProduction) {
+      return res.status(403).json({
+        success: false,
+        error: "Feature flag overrides disabled in production without FEATURE_FLAGS_ADMIN_TOKEN",
+      });
+    }
     const name = req.params.name;
     const enabled = Boolean(req.body?.enabled);
     const all = await featureFlags.setOverride(name, enabled);
@@ -231,6 +251,12 @@ app.get("/api/metrics", (_req, res) => {
 app.use(errorHandler);
 
 async function startServer() {
+  if (isProduction && (!process.env.JWT_SECRET || process.env.JWT_SECRET === "farm-supervisor-dev-secret")) {
+    logger.error("jwt_secret_insecure", {
+      message: "Set a strong JWT_SECRET in production",
+    });
+    process.exit(1);
+  }
   try {
     if (typeof pool.verifyConnection === "function") {
       await pool.verifyConnection(Number(process.env.DB_CONNECT_RETRIES || 5));

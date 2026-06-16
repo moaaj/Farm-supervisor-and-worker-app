@@ -63,7 +63,7 @@ async function createUser({ name, email, password, role, username, employeeCode,
   }
 
   const existing = await pool.query(
-    "SELECT id FROM users WHERE email = $1 OR username = $2",
+    "SELECT id FROM users WHERE lower(email) = $1 OR lower(username) = $2",
     [normalizedEmail, normalizedUsername],
   );
   if (existing.rows.length > 0) {

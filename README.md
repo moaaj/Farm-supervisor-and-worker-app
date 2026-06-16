@@ -6,6 +6,7 @@ Monorepo with **Farm Supervisor** (office app + **main API**), **Worker** (field
 
 | Document | Purpose |
 |----------|---------|
+| [DEMO.md](./DEMO.md) | **Tomorrow's web demo** — start commands, logins, walkthrough |
 | [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md) | Folder layout, ports, how apps connect |
 | [API_DOCUMENTATION.md](./API_DOCUMENTATION.md) | REST + Socket.IO, examples, workflows |
 
@@ -89,7 +90,25 @@ npm install
 npm start             # Uses start-with-backend → lifts Farm-supervisor API
 ```
 
-**Database schema / seed:** use scripts under `Farm-supervisor/backend/db/` (e.g. `init.js`) as documented in that package; ensure PostgreSQL is empty or migrated before first run.
+**Database schema / migrations** — both apps share one PostgreSQL database (`farm_supervisor`). The Worker Expo app does **not** have its own DB; it calls **Farm-supervisor/backend** on port **3001**. Run migrations from either location:
+
+From `Farm-supervisor/backend/`:
+
+```bash
+npm run db:init                  # fresh database only
+npm run db:migrate:indexes       # performance indexes
+npm run db:migrate:constraints   # CHECK constraints + remaining indexes
+```
+
+Equivalent commands from `worker/backend/` (thin runner, same scripts):
+
+```bash
+npm run db:verify                # test pool connection
+npm run db:migrate:indexes
+npm run db:migrate:constraints
+```
+
+Run the two `db:migrate:*` scripts on existing databases after pulling backend changes.
 
 ---
 
@@ -131,7 +150,7 @@ npm start             # Uses start-with-backend → lifts Farm-supervisor API
 - **Single backend:** Deploy **`Farm-supervisor/backend`** once; point **both** Expo apps at the same `EXPO_PUBLIC_*` URLs.  
 - **HTTPS + CORS:** Production must use HTTPS; set `CORS_ORIGINS` to your web and Expo origins.  
 - **Health checks:** Use `GET /health` or `/api/health` for load balancers; `/ready` for DB-dependent rollout gates.  
-- **CI / staging:** Run API unit/integration tests if added; smoke test login + `GET /tasks` + `PATCH .../status` + photo POST.  
+- **API smoke test** (backend running on :3001): `cd Farm-supervisor/backend && npm run test:e2e`  
 - **Worker stub:** `worker/server.js` is for **isolated** demos only — do not point production Worker builds at port **3010**.  
 - **EAS builds:** Both apps include `eas.json` / scripts such as `build:apk` — configure env vars in EAS secrets for production API URLs.
 

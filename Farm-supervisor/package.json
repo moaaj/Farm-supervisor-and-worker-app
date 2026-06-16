@@ -14,6 +14,7 @@
     "android": "node scripts/start-with-backend.js --android",
     "ios": "node scripts/start-with-backend.js --ios",
     "web": "node scripts/start-with-backend.js --web",
+    "web:demo": "cross-env EXPO_NO_DOCTOR=1 npx expo start --port 8082 --web",
     "lint": "expo lint",
     "build:apk": "eas build --platform android --profile preview",
     "build:apk:local": "eas build --platform android --profile preview --local"

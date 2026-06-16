@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
+import { getAuthHeaders } from '@/services/authenticatedFetch';
 
 const TASKS_API = `${API_BASE_URL}/tasks`;
 
@@ -218,6 +219,7 @@ export const deleteTask = async (id: number): Promise<ApiResponse<void>> => {
   try {
     const response = await fetch(`${TASKS_API}/${id}`, {
       method: 'DELETE',
+      headers: await getAuthHeaders(),
     });
     
     if (!response.ok) {

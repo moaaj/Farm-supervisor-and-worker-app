@@ -4,11 +4,19 @@ require('dotenv').config();
 const hasDatabaseUrl = Boolean(process.env.DATABASE_URL);
 const isProduction = process.env.NODE_ENV === 'production';
 
+const poolDefaults = {
+  max: Number(process.env.DB_POOL_MAX || 20),
+  idleTimeoutMillis: Number(process.env.DB_POOL_IDLE_MS || 30000),
+  connectionTimeoutMillis: Number(process.env.DB_POOL_CONNECT_TIMEOUT_MS || 5000),
+  allowExitOnIdle: false,
+};
+
 const pool = new Pool(
   hasDatabaseUrl
     ? {
         connectionString: process.env.DATABASE_URL,
         ssl: process.env.DB_SSL === "true" || isProduction ? { rejectUnauthorized: false } : false,
+        ...poolDefaults,
       }
     : {
         host: process.env.DB_HOST || 'localhost',
@@ -17,6 +25,7 @@ const pool = new Pool(
         user: process.env.DB_USER || 'postgres',
         password: process.env.DB_PASSWORD || 'postgres',
         ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : false,
+        ...poolDefaults,
       },
 );
 

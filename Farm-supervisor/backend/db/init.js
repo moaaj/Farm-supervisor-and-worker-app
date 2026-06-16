@@ -92,6 +92,7 @@ const initDatabase = async () => {
       CREATE INDEX IF NOT EXISTS idx_assets_category ON assets(category);
       CREATE INDEX IF NOT EXISTS idx_assets_location ON assets(location);
       CREATE INDEX IF NOT EXISTS idx_assets_created_at ON assets(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_assets_name ON assets(name);
     `);
 
     await pool.query(`
@@ -141,6 +142,40 @@ const initDatabase = async () => {
           ALTER TABLE tasks
           ADD CONSTRAINT tasks_progress_range_check CHECK (progress >= 0 AND progress <= 100);
         END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'tasks_date_range_check'
+        ) THEN
+          ALTER TABLE tasks
+          ADD CONSTRAINT tasks_date_range_check CHECK (end_date >= start_date);
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'users_status_check'
+        ) THEN
+          ALTER TABLE users
+          ADD CONSTRAINT users_status_check
+          CHECK (status IN ('Active', 'Inactive', 'Suspended'));
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'workers_availability_check'
+        ) THEN
+          ALTER TABLE workers
+          ADD CONSTRAINT workers_availability_check
+          CHECK (availability IN ('Available', 'Busy', 'Unavailable', 'On Leave'));
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'task_photos_processing_status_check'
+        ) THEN
+          ALTER TABLE task_photos
+          ADD CONSTRAINT task_photos_processing_status_check
+          CHECK (processing_status IN ('queued', 'uploaded', 'processing', 'completed', 'failed'));
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'assets_status_check'
+        ) THEN
+          ALTER TABLE assets
+          ADD CONSTRAINT assets_status_check
+          CHECK (status IN ('Available', 'In Service', 'Maintenance', 'Retired', 'Unavailable'));
+        END IF;
       END $$;
     `);
 
@@ -153,6 +188,9 @@ const initDatabase = async () => {
       CREATE INDEX IF NOT EXISTS idx_tasks_assigned_status_created ON tasks(assigned_to_id, status, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_tasks_area_name ON tasks(area_name);
       CREATE INDEX IF NOT EXISTS idx_tasks_worker_created ON tasks(assigned_to_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_tasks_asset_id ON tasks(asset_id);
+      CREATE INDEX IF NOT EXISTS idx_tasks_status_end_date ON tasks(status, end_date) WHERE status <> 'Completed';
+      CREATE INDEX IF NOT EXISTS idx_tasks_assigned_status ON tasks(assigned_to_id, status);
     `);
 
     await pool.query(`
@@ -220,6 +258,10 @@ const initDatabase = async () => {
       );
       CREATE INDEX IF NOT EXISTS idx_task_photos_task_created ON task_photos(task_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_task_photos_processing_status ON task_photos(processing_status);
+      CREATE INDEX IF NOT EXISTS idx_task_photos_created_at ON task_photos(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_task_photos_created_ai_review
+        ON task_photos(created_at DESC)
+        WHERE ai_verified = false OR ai_confidence IS NULL OR ai_confidence < 60;
     `);
 
     await pool.query(`

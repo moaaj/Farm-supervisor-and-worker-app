@@ -11,6 +11,15 @@ const { buildRoomNames } = require("../src/realtime/socket");
 const queue = require("../src/infra/queue/queue.service");
 const jobTracker = require("../src/infra/queue/job-tracker.service");
 const { parsePagination, buildPaginationMeta } = require("../src/infra/http/pagination");
+const { requireAuth, requireRole } = require("../src/middleware/auth");
+const {
+  TASK_ROW_COLUMNS,
+  TASK_ROW_COLUMNS_T,
+  AREA_COLUMNS,
+  ASSET_COLUMNS,
+  TASK_PHOTO_COLUMNS,
+  TASK_PHOTO_LIST_COLUMNS,
+} = require("../db/column-lists");
 
 // Single-database mode: all task APIs use PostgreSQL.
 // Avoid eager startup probes that can produce false negatives when DB boots slower.
@@ -43,13 +52,22 @@ async function ensureSupervisorUser(supervisorId) {
   return result.rows[0] || null;
 }
 
-async function trackStatus(taskId, previousStatus, newStatus, changedByUserId, note) {
-  await pool.query(
+async function trackStatus(taskId, previousStatus, newStatus, changedByUserId, note, dbClient = pool) {
+  await dbClient.query(
     `INSERT INTO task_status_history (task_id, previous_status, new_status, changed_by_user_id, note)
      VALUES ($1, $2, $3, $4, $5)`,
     [taskId, previousStatus || null, newStatus, changedByUserId || null, note || null],
   );
 }
+
+const AREA_LIST_COLUMNS = AREA_COLUMNS;
+const ASSET_LIST_COLUMNS = ASSET_COLUMNS;
+const TASK_RETURNING_COLUMNS = TASK_ROW_COLUMNS;
+const WORKER_LIST_COLUMNS = `
+  w.id, w.expertise, w.availability, w.experience, w.suitability_score,
+  w.current_tasks, w.location, w.remarks, w.created_at, w.updated_at,
+  u.full_name AS name
+`;
 
 const STATUS_FLOW = {
   Pending: ["In Progress"],
@@ -414,7 +432,8 @@ router.get("/workers/recommend", async (req, res) => {
     if (useDatabase && pool) {
       let query = `
         SELECT
-          w.*,
+          w.id, w.expertise, w.availability, w.experience, w.suitability_score,
+          w.location, w.remarks,
           u.full_name AS name,
           u.full_name AS assigned_to_name,
           COALESCE(stats.completed_tasks, 0) AS "tasksCompleted",
@@ -432,12 +451,22 @@ router.get("/workers/recommend", async (req, res) => {
         ) stats ON w.id = stats.assigned_to_id
       `;
       const params = [];
+      let countQuery = `
+        SELECT COUNT(*)::int AS total
+        FROM workers w
+        INNER JOIN users u ON u.id = w.id AND u.role = 'worker'
+      `;
       if (taskType) {
         query += " WHERE $1 = ANY(w.expertise)";
+        countQuery += " WHERE $1 = ANY(w.expertise)";
         params.push(taskType);
       }
       query += ` ORDER BY suitability_score DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-      const result = await pool.query(query, [...params, limit, offset]);
+      const [result, countResult] = await Promise.all([
+        pool.query(query, [...params, limit, offset]),
+        pool.query(countQuery, params),
+      ]);
+      const totalWorkers = countResult.rows[0]?.total || 0;
       let workers = result.rows || [];
       workers = workers.map((w) => {
         const completed = Number(w.tasksCompleted || 0);
@@ -460,7 +489,11 @@ router.get("/workers/recommend", async (req, res) => {
         workers,
       );
       workers = ensureUniqueScores(workers);
-      return res.json({ success: true, data: workers, page, limit, total: workers.length });
+      return res.json({
+        success: true,
+        data: workers,
+        ...buildPaginationMeta({ page, limit, total: totalWorkers }),
+      });
     }
 
     // Prefer the enriched workers list (derived stats from tasks) when available
@@ -547,9 +580,7 @@ router.get("/data/workers", async (req, res) => {
     if (useDatabase && pool) {
       const [result, countResult] = await Promise.all([
         pool.query(
-        `SELECT
-          w.*,
-          u.full_name AS name
+        `SELECT ${WORKER_LIST_COLUMNS}
          FROM workers w
          INNER JOIN users u ON u.id = w.id AND u.role = 'worker'
          ORDER BY w.suitability_score DESC
@@ -595,7 +626,7 @@ router.get("/data/areas", async (req, res) => {
     const { page, limit, offset } = parsePagination(req.query, { defaultLimit: 25, maxLimit: 100 });
     if (useDatabase && pool) {
       const [result, countResult] = await Promise.all([
-        pool.query("SELECT * FROM areas ORDER BY name LIMIT $1 OFFSET $2", [limit, offset]),
+        pool.query(`SELECT ${AREA_LIST_COLUMNS} FROM areas ORDER BY name LIMIT $1 OFFSET $2`, [limit, offset]),
         pool.query("SELECT COUNT(*)::int AS total FROM areas"),
       ]);
       return res.json({
@@ -618,7 +649,7 @@ router.get("/data/assets", async (req, res) => {
     const { page, limit, offset } = parsePagination(req.query, { defaultLimit: 25, maxLimit: 100 });
     if (useDatabase && pool) {
       const [result, countResult] = await Promise.all([
-        pool.query("SELECT * FROM assets ORDER BY name LIMIT $1 OFFSET $2", [limit, offset]),
+        pool.query(`SELECT ${ASSET_LIST_COLUMNS} FROM assets ORDER BY name LIMIT $1 OFFSET $2`, [limit, offset]),
         pool.query("SELECT COUNT(*)::int AS total FROM assets"),
       ]);
       return res.json({
@@ -640,11 +671,13 @@ router.get("/data/assets", async (req, res) => {
 router.get("/:id/photos", async (req, res) => {
   try {
     const { id } = req.params;
+    const includeOriginal = String(req.query.includeOriginal || "").toLowerCase() === "true";
     const { page, limit, offset } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
     if (useDatabase && pool) {
+      const photoColumns = includeOriginal ? TASK_PHOTO_COLUMNS : TASK_PHOTO_LIST_COLUMNS;
       const [result, countResult] = await Promise.all([
         pool.query(
-        `SELECT id, task_id, image_url, original_image_uri, processing_status, processing_error, caption, worker_id, worker_name, created_at, ai_confidence, ai_verified, gps_verified, gps_distance
+        `SELECT ${photoColumns}
          FROM task_photos
          WHERE task_id = $1
          ORDER BY created_at DESC
@@ -802,26 +835,33 @@ router.get("/", async (req, res) => {
       workerId,
       fromDate,
       toDate,
-      page = 1,
-      limit = 25,
     } = req.query;
-    const pageNumber = Math.max(1, Number(page) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(limit) || 25));
-    const offset = (pageNumber - 1) * pageSize;
+    const { page: pageNumber, limit: pageSize, offset } = parsePagination(req.query, {
+      defaultLimit: 25,
+      maxLimit: 100,
+    });
 
     if (useDatabase && pool) {
       let query = `
         SELECT
-          t.id, t.title, t.status, t.priority, t.progress,
-          t.assigned_to_id, t.start_date, t.end_date, t.created_at, t.updated_at,
-          w.full_name AS assigned_to_name,
+          t.id, t.title, t.description, t.task_type, t.task_subtype,
+          t.status, t.priority, t.progress,
+          t.assigned_to_id, t.assigned_to_name, t.start_date, t.end_date,
+          t.area_id, t.area_name, t.asset_id, t.asset_name,
+          t.created_by_supervisor_id, t.created_at, t.updated_at,
+          w.full_name AS assigned_to_name_resolved,
           s.full_name AS created_by_name
         FROM tasks t
         LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
         LEFT JOIN users s ON s.id = t.created_by_supervisor_id AND s.role = 'supervisor'
         WHERE 1=1
       `;
-      let countQuery = `SELECT COUNT(*)::int AS total FROM tasks t WHERE 1=1`;
+      let countQuery = `
+        SELECT COUNT(*)::int AS total
+        FROM tasks t
+        LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
+        WHERE 1=1
+      `;
       const params = [];
       let paramIndex = 1;
 
@@ -863,7 +903,7 @@ router.get("/", async (req, res) => {
       }
       if (search) {
         query += ` AND (t.title ILIKE $${paramIndex} OR t.description ILIKE $${paramIndex} OR w.full_name ILIKE $${paramIndex})`;
-        countQuery += ` AND (t.title ILIKE $${paramIndex} OR t.description ILIKE $${paramIndex})`;
+        countQuery += ` AND (t.title ILIKE $${paramIndex} OR t.description ILIKE $${paramIndex} OR w.full_name ILIKE $${paramIndex})`;
         params.push(`%${search}%`);
         paramIndex++;
       }
@@ -872,12 +912,15 @@ router.get("/", async (req, res) => {
         pool.query(query, [...params, pageSize, offset]),
         pool.query(countQuery, params),
       ]);
+      const data = result.rows.map((row) => ({
+        ...row,
+        assigned_to_name: row.assigned_to_name_resolved || row.assigned_to_name,
+        assigned_to_name_resolved: undefined,
+      }));
       return res.json({
         success: true,
-        data: result.rows,
-        page: pageNumber,
-        limit: pageSize,
-        total: countResult.rows[0]?.total || 0,
+        data,
+        ...buildPaginationMeta({ page: pageNumber, limit: pageSize, total: countResult.rows[0]?.total || 0 }),
       });
     }
 
@@ -950,7 +993,11 @@ router.post("/", validateCreateTask, async (req, res) => {
     if (useDatabase && pool) {
       if (idempotencyKey) {
         const existingByKey = await pool.query(
-          "SELECT * FROM tasks WHERE client_request_id = $1 LIMIT 1",
+          `SELECT id, title, description, task_type, task_subtype, status, priority, progress,
+                  assigned_to_id, assigned_to_name, start_date, end_date,
+                  area_id, area_name, asset_id, asset_name, created_by_supervisor_id,
+                  client_request_id, created_at, updated_at
+           FROM tasks WHERE client_request_id = $1 LIMIT 1`,
           [idempotencyKey],
         );
         if (existingByKey.rows.length > 0) {
@@ -998,39 +1045,51 @@ router.post("/", validateCreateTask, async (req, res) => {
         });
       }
 
-      const result = await pool.query(
-        `INSERT INTO tasks (
-          title, description, task_type, task_subtype, priority,
-          assigned_to_id, assigned_to_name, start_date, end_date,
-          area_id, area_name, asset_id, asset_name, created_by_supervisor_id, client_request_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-        RETURNING *`,
-        [
-          title,
-          description || "",
-          taskType,
-          taskSubtype || null,
-          priority || "Medium",
-          worker ? worker.id : null,
-          worker ? worker.full_name : assignedToName || null,
-          startDate,
-          endDate,
-          areaId || null,
-          areaName || null,
-          assetId || null,
-          assetName || null,
+      const client = await pool.connect();
+      let created;
+      try {
+        await client.query("BEGIN");
+        const result = await client.query(
+          `INSERT INTO tasks (
+            title, description, task_type, task_subtype, priority,
+            assigned_to_id, assigned_to_name, start_date, end_date,
+            area_id, area_name, asset_id, asset_name, created_by_supervisor_id, client_request_id
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+          RETURNING ${TASK_RETURNING_COLUMNS}`,
+          [
+            title,
+            description || "",
+            taskType,
+            taskSubtype || null,
+            priority || "Medium",
+            worker ? worker.id : null,
+            worker ? worker.full_name : assignedToName || null,
+            startDate,
+            endDate,
+            areaId || null,
+            areaName || null,
+            assetId || null,
+            assetName || null,
+            supervisor.id,
+            idempotencyKey || null,
+          ],
+        );
+        created = result.rows[0];
+        await trackStatus(
+          created.id,
+          null,
+          created.status,
           supervisor.id,
-          idempotencyKey || null,
-        ],
-      );
-      const created = result.rows[0];
-      await trackStatus(
-        created.id,
-        null,
-        created.status,
-        supervisor.id,
-        "Task created",
-      );
+          "Task created",
+          client,
+        );
+        await client.query("COMMIT");
+      } catch (createError) {
+        await client.query("ROLLBACK");
+        throw createError;
+      } finally {
+        client.release();
+      }
       // Real-time: notify Worker app via Socket.IO (room worker-{WORKER_ID})
       try {
         const io = req.app.get("io");
@@ -1163,7 +1222,11 @@ router.post("/", validateCreateTask, async (req, res) => {
         ).trim();
         if (dedupeKey && pool) {
           const existing = await pool.query(
-            "SELECT * FROM tasks WHERE client_request_id = $1 LIMIT 1",
+            `SELECT id, title, description, task_type, task_subtype, status, priority, progress,
+                    assigned_to_id, assigned_to_name, start_date, end_date,
+                    area_id, area_name, asset_id, asset_name, created_by_supervisor_id,
+                    client_request_id, created_at, updated_at
+             FROM tasks WHERE client_request_id = $1 LIMIT 1`,
             [dedupeKey],
           );
           if (existing.rows.length > 0) {
@@ -1198,8 +1261,8 @@ router.get("/:id", async (req, res) => {
     if (useDatabase && pool) {
       const result = await pool.query(
         `SELECT
-          t.*,
-          w.full_name AS assigned_to_name,
+          ${TASK_ROW_COLUMNS_T},
+          COALESCE(w.full_name, t.assigned_to_name) AS assigned_to_name,
           s.full_name AS created_by_name
          FROM tasks t
          LEFT JOIN users w ON w.id = t.assigned_to_id AND w.role = 'worker'
@@ -1269,7 +1332,7 @@ router.put("/:id", async (req, res) => {
           asset_name = COALESCE($15, asset_name),
           updated_at = CURRENT_TIMESTAMP
         WHERE id = $16
-        RETURNING *`,
+        RETURNING ${TASK_RETURNING_COLUMNS}`,
         [
           updates.title,
           updates.description,
@@ -1332,13 +1395,13 @@ router.put("/:id", async (req, res) => {
 });
 
 // ============ DELETE TASK ============
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", requireAuth, requireRole("supervisor"), async (req, res) => {
   try {
     const { id } = req.params;
 
     if (useDatabase && pool) {
       const result = await pool.query(
-        "DELETE FROM tasks WHERE id = $1 RETURNING *",
+        `DELETE FROM tasks WHERE id = $1 RETURNING ${TASK_RETURNING_COLUMNS}`,
         [id],
       );
       if (result.rows.length === 0) {
@@ -1382,7 +1445,7 @@ router.post("/:id/assign", async (req, res) => {
       }
 
       const result = await pool.query(
-        `UPDATE tasks SET assigned_to_id = $1, assigned_to_name = $2, status = 'Pending', updated_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING *`,
+        `UPDATE tasks SET assigned_to_id = $1, assigned_to_name = $2, status = 'Pending', updated_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING ${TASK_RETURNING_COLUMNS}`,
         [worker.id, worker.full_name, id],
       );
       if (result.rows.length === 0) {
@@ -1478,19 +1541,20 @@ router.patch("/:id/status", validateStatusUpdate, async (req, res) => {
         await client.query("BEGIN");
 
         const currentResult = await client.query(
-          `SELECT * FROM tasks WHERE id = $1 FOR UPDATE`,
+          `SELECT id, status, assigned_to_id, updated_at, created_by_supervisor_id
+           FROM tasks WHERE id = $1 FOR UPDATE`,
           [id],
         );
         const current = currentResult.rows[0];
         if (!current) {
-          await client.query("COMMIT");
+          await client.query("ROLLBACK");
           return res
             .status(404)
             .json({ success: false, error: "Task not found" });
         }
 
         if (Number(current.assigned_to_id) !== requesterWorkerId) {
-          await client.query("COMMIT");
+          await client.query("ROLLBACK");
           return res.status(403).json({
             success: false,
             error: "Only the assigned worker can update this task",
@@ -1501,7 +1565,7 @@ router.patch("/:id/status", validateStatusUpdate, async (req, res) => {
           expectedUpdatedAt &&
           new Date(current.updated_at).getTime() !== new Date(expectedUpdatedAt).getTime()
         ) {
-          await client.query("COMMIT");
+          await client.query("ROLLBACK");
           return res.status(409).json({
             success: false,
             error: "Task was already updated by another request. Refresh and retry.",
@@ -1510,7 +1574,7 @@ router.patch("/:id/status", validateStatusUpdate, async (req, res) => {
 
         const allowedNext = STATUS_FLOW[current.status] || [];
         if (!allowedNext.includes(normalizedStatus)) {
-          await client.query("COMMIT");
+          await client.query("ROLLBACK");
           return res.status(400).json({
             success: false,
             error: `Invalid transition: ${current.status} -> ${normalizedStatus}`,
@@ -1523,10 +1587,16 @@ router.patch("/:id/status", validateStatusUpdate, async (req, res) => {
                progress = COALESCE($2, progress),
                updated_at = CURRENT_TIMESTAMP
            WHERE id = $3
-           RETURNING *`,
+           RETURNING ${TASK_RETURNING_COLUMNS}`,
           [normalizedStatus, progressValue, id],
         );
         const updated = result.rows[0];
+        if (!updated) {
+          await client.query("ROLLBACK");
+          return res
+            .status(404)
+            .json({ success: false, error: "Task not found" });
+        }
         if (current.status !== normalizedStatus) {
           await trackStatus(
             updated.id,
@@ -1534,15 +1604,11 @@ router.patch("/:id/status", validateStatusUpdate, async (req, res) => {
             normalizedStatus,
             requesterWorkerId,
             note || "Status changed",
+            client,
           );
         }
 
         await client.query("COMMIT");
-        if (!updated) {
-          return res
-            .status(404)
-            .json({ success: false, error: "Task not found" });
-        }
         // Real-time: notify assigned worker about status change and notify supervisors
         try {
           const io = req.app.get("io");
@@ -1578,6 +1644,9 @@ router.patch("/:id/status", validateStatusUpdate, async (req, res) => {
           data: updated,
           message: `Status updated to ${normalizedStatus}`,
         });
+      } catch (txError) {
+        await client.query("ROLLBACK");
+        throw txError;
       } finally {
         client.release();
       }

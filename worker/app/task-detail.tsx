@@ -1,3 +1,6 @@
+/**
+ * Task detail screen: layout + modals. Orchestration in useTaskDetail.
+ */
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
@@ -7,24 +10,19 @@ import {
   FontWeights,
   Spacing,
 } from "@/constants/theme";
-import { useAuth } from "@/contexts/AuthContext";
-import { tasks as mockTasks } from "@/data/mockData";
 import { useColorScheme } from "@/hooks/use-color-scheme";
-import { jobsAPI } from "@/services/api";
-import { taskEvents } from "@/services/events";
-import { API_BASE_URL } from "@/constants/config";
-import { Task } from "@/types";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useTaskDetail } from "@/hooks/useTaskDetail";
+import {
+  formatNoteTime,
+  formatTaskDate,
+  getPriorityColor,
+  getStatusColor,
+  QUICK_PROGRESS,
+} from "@/utils/taskDetailHelpers";
 import { Image } from "expo-image";
+import { router, useLocalSearchParams } from "expo-router";
+import React from "react";
 import {
-  router,
-  useFocusEffect,
-  useLocalSearchParams,
-  useNavigation,
-} from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
-import {
-  Alert,
   Modal,
   Platform,
   SafeAreaView,
@@ -36,570 +34,40 @@ import {
   View,
 } from "react-native";
 
-// Note type for task notes
-interface TaskNote {
-  id: string;
-  text: string;
-  progress: number;
-  timestamp: Date;
-  userName: string;
-}
-
-// Work photo submission type (matching upload.tsx)
-interface WorkPhoto {
-  id: string;
-  taskId: string;
-  taskTitle: string;
-  imageUri: string;
-  caption: string;
-  timestamp: Date;
-  aiResult: {
-    verified: boolean;
-    confidence: number;
-    category: string;
-    detected_items?: string[];
-    work_evidence?: string[];
-    quality_issues?: string[];
-    summary: string;
-  } | null;
-  gpsVerified: boolean | null;
-  gpsDistance: number | null;
-}
-
-// Simple Badge Component for this screen
 const StatusBadge = ({ label, color }: { label: string; color: string }) => (
   <View style={[styles.badge, { backgroundColor: color + "20" }]}>
     <Text style={[styles.badgeText, { color: color }]}>{label}</Text>
   </View>
 );
 
-// Quick progress buttons
-const QUICK_PROGRESS = [0, 25, 50, 75, 100];
-
-/** Map API job response to Task so detail screen can show jobs assigned from supervisor. */
-function jobToTask(j: Record<string, unknown>): Task {
-  const status = ((j.current_status === "cancelled"
-    ? "pending"
-    : j.current_status) || "pending") as Task["status"];
-  return {
-    id: (j.id as string) || "",
-    title: (j.title as string) || "",
-    description: (j.description as string) || "",
-    status,
-    priority: (j.priority as Task["priority"]) || "medium",
-    dueDate:
-      (j.end_date as string) ||
-      (j.due_date as string) ||
-      (j.start_date as string) ||
-      new Date().toISOString(),
-    createdAt: (j.created_at as string) || new Date().toISOString(),
-    updatedAt: (j.updated_at as string) || new Date().toISOString(),
-    progress: (typeof j.progress === "number"
-      ? (j.progress as number)
-      : typeof j.current_progress === "number"
-        ? (j.current_progress as number)
-        : 0) as number,
-    estimatedHours: (j.estimated_hours as number) ?? 2,
-    photos: [],
-    assignedTo: {
-      id: (j.assigned_to as string) || "",
-      name: (j.assigned_to_name as string) || "—",
-      role: "",
-      phone: "",
-      email: "",
-      status: "online",
-    },
-    location: {
-      id: (j.location_id as string) || "",
-      name: (j.location_name as string) || "—",
-      address: "",
-      latitude: 0,
-      longitude: 0,
-    },
-  };
-}
-
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colorScheme = useColorScheme() ?? "light";
   const colors = Colors[colorScheme];
-  const { user, token } = useAuth();
-  const navigation = useNavigation();
 
-  const [task, setTask] = useState<Task | null>(
-    () => mockTasks.find((t) => t.id === id) || null,
-  );
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [showProgressModal, setShowProgressModal] = useState(false);
-  const [showNotesModal, setShowNotesModal] = useState(false);
-  const [currentProgress, setCurrentProgress] = useState(0);
-  const [notes, setNotes] = useState("");
-  const [taskNotes, setTaskNotes] = useState<TaskNote[]>([]);
-  const [taskStatus, setTaskStatus] = useState("in_progress");
-  const [editingNote, setEditingNote] = useState<TaskNote | null>(null);
-  const [workPhotos, setWorkPhotos] = useState<WorkPhoto[]>([]);
-
-  // Load task from API when opened by id (so jobs assigned to this worker from supervisor are shown)
-  useEffect(() => {
-    if (!id) return;
-    const fromMock = mockTasks.find((t) => t.id === id);
-    if (token && token !== "demo_token") {
-      jobsAPI
-        .getById(id)
-        .then((res) => setTask(jobToTask(res)))
-        .catch(() => setTask(fromMock || null));
-    } else {
-      setTask(fromMock || null);
-    }
-  }, [id, token]);
-
-  // Handle back navigation safely
-  const handleGoBack = () => {
-    if (navigation.canGoBack()) {
-      router.back();
-    } else {
-      // If no screen to go back to, navigate to home
-      router.replace("/(tabs)");
-    }
-  };
-
-  // Storage key for task notes
-  const getNotesStorageKey = () => `task_notes_${id}`;
-  const getProgressStorageKey = () => `task_progress_${id}`;
-  const PHOTOS_STORAGE_KEY = "work_photos_submissions";
-  const PHOTOS_SYNC_KEY = `task_photos_synced_${id}`;
-
-  // Load saved notes and progress when task is available (after mock or API load)
-  useEffect(() => {
-    if (task) loadSavedData();
-  }, [id, task?.id]);
-
-  // Sync any locally stored photos for this task to the backend so Supervisor can see them.
-  const syncPhotosToBackend = async (photosToSync: WorkPhoto[]) => {
-    try {
-      if (!id || !photosToSync.length) return;
-
-      const alreadySynced =
-        Platform.OS === "web"
-          ? localStorage.getItem(PHOTOS_SYNC_KEY)
-          : await AsyncStorage.getItem(PHOTOS_SYNC_KEY);
-
-      if (alreadySynced === "1") {
-        return;
-      }
-
-      await Promise.all(
-        photosToSync.map((p) =>
-          fetch(`${API_BASE_URL}/tasks/${id}/photos`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              imageUri: p.imageUri,
-              caption: p.caption,
-              workerId: user?.id ?? null,
-              workerName: user?.name ?? "",
-              aiResult: p.aiResult,
-              gpsVerified: p.gpsVerified,
-              gpsDistance: p.gpsDistance,
-            }),
-          }).catch(() => undefined),
-        ),
-      );
-
-      if (Platform.OS === "web") {
-        localStorage.setItem(PHOTOS_SYNC_KEY, "1");
-      } else {
-        await AsyncStorage.setItem(PHOTOS_SYNC_KEY, "1");
-      }
-    } catch (error) {
-      console.log("Error syncing photos to backend (kept locally):", error);
-    }
-  };
-
-  // Load work photos when screen is focused (to get updates from upload page)
-  useFocusEffect(
-    useCallback(() => {
-      loadWorkPhotos();
-    }, [id]),
-  );
-
-  // Load work photos for this task from storage
-  const loadWorkPhotos = async () => {
-    try {
-      const saved =
-        Platform.OS === "web"
-          ? localStorage.getItem(PHOTOS_STORAGE_KEY)
-          : await AsyncStorage.getItem(PHOTOS_STORAGE_KEY);
-
-      if (saved) {
-        const allPhotos = JSON.parse(saved);
-        // Filter photos for this specific task
-        const taskPhotos = allPhotos
-          .filter((p: WorkPhoto) => p.taskId === id)
-          .map((p: any) => ({ ...p, timestamp: new Date(p.timestamp) }));
-        setWorkPhotos(taskPhotos);
-
-        // After loading local photos, try syncing them to the shared backend once
-        await syncPhotosToBackend(taskPhotos);
-      } else {
-        setWorkPhotos([]);
-      }
-    } catch (error) {
-      console.log("Error loading work photos:", error);
-      setWorkPhotos([]);
-    }
-  };
-
-  const loadSavedData = async () => {
-    try {
-      // Load notes
-      const savedNotes =
-        Platform.OS === "web"
-          ? localStorage.getItem(getNotesStorageKey())
-          : await AsyncStorage.getItem(getNotesStorageKey());
-
-      if (savedNotes) {
-        const parsed = JSON.parse(savedNotes);
-        setTaskNotes(
-          parsed.map((n: any) => ({ ...n, timestamp: new Date(n.timestamp) })),
-        );
-      }
-
-      // Load progress
-      const savedProgress =
-        Platform.OS === "web"
-          ? localStorage.getItem(getProgressStorageKey())
-          : await AsyncStorage.getItem(getProgressStorageKey());
-
-      if (savedProgress) {
-        const { progress, status } = JSON.parse(savedProgress);
-        setCurrentProgress(progress);
-        setTaskStatus(status);
-      } else if (task) {
-        setCurrentProgress(task.progress);
-        setTaskStatus(task.status);
-      }
-    } catch (error) {
-      console.log("Error loading saved data:", error);
-      if (task) {
-        setCurrentProgress(task.progress);
-        setTaskStatus(task.status);
-      }
-    }
-  };
-
-  // Save notes to storage
-  const saveNotes = async (notesToSave: TaskNote[]) => {
-    try {
-      const data = JSON.stringify(notesToSave);
-      if (Platform.OS === "web") {
-        localStorage.setItem(getNotesStorageKey(), data);
-      } else {
-        await AsyncStorage.setItem(getNotesStorageKey(), data);
-      }
-    } catch (error) {
-      console.log("Error saving notes:", error);
-    }
-  };
-
-  // Save progress to storage with timestamp
-  const saveProgress = async (progress: number, status: string) => {
-    try {
-      const data = JSON.stringify({
-        progress,
-        status,
-        updatedAt: new Date().toISOString(), // Track when progress was updated
-      });
-      if (Platform.OS === "web") {
-        localStorage.setItem(getProgressStorageKey(), data);
-      } else {
-        await AsyncStorage.setItem(getProgressStorageKey(), data);
-      }
-    } catch (error) {
-      console.log("Error saving progress:", error);
-    }
-  };
-
-  // Sync status/progress changes to the shared backend so Supervisor sees updates
-  const syncStatusToBackend = async (status: string, progress: number) => {
-    try {
-      if (!id || !token || token === "demo_token") return;
-      const statusMap: Record<
-        string,
-        "Pending" | "In Progress" | "Completed" | "Cancelled"
-      > = {
-        pending: "Pending",
-        in_progress: "In Progress",
-        completed: "Completed",
-        cancelled: "Cancelled",
-      };
-      const apiStatus = statusMap[status] || "Pending";
-      const updated = await jobsAPI.updateStatus(
-        String(id),
-        apiStatus,
-        progress,
-      );
-      setTask((prev) => {
-        if (prev) {
-          const merged: Task = {
-            ...prev,
-            status: status as Task["status"],
-            progress,
-            updatedAt: new Date().toISOString(),
-          };
-          try {
-            // Emit merged task (use local id) so listeners get a valid Task shape
-            taskEvents.emit("taskUpdated", merged);
-          } catch (e) {
-            // ignore emitter failures
-          }
-          return merged;
-        }
-        // If prev not present, try to map API response to Task but ensure id is string
-        try {
-          const emitted = jobToTask(updated as any);
-          taskEvents.emit("taskUpdated", emitted);
-          return emitted;
-        } catch (e) {
-          return task;
-        }
-      });
-    } catch (error) {
-      console.log("Error syncing status to backend:", error);
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  // Open progress update modal
-  const openProgressModal = () => {
-    setShowProgressModal(true);
-  };
-
-  // Handle progress update with notes
-  const handleUpdateProgress = async () => {
-    setIsUpdating(true);
-
-    // Determine new status
-    let newStatus = taskStatus;
-    if (currentProgress === 100) {
-      newStatus = "completed";
-    } else if (currentProgress > 0) {
-      newStatus = "in_progress";
-    } else {
-      newStatus = "pending";
-    }
-
-    // Save progress locally and sync to backend
-    await saveProgress(currentProgress, newStatus);
-    setTaskStatus(newStatus);
-    await syncStatusToBackend(newStatus, currentProgress);
-
-    // If we're running in demo/local mode (no backend), emit a local update so lists update
-    if (!token || token === "demo_token") {
-      if (task) {
-        const updatedLocal = {
-          ...task,
-          status: newStatus as Task["status"],
-          progress: currentProgress,
-          updatedAt: new Date().toISOString(),
-        };
-        setTask(updatedLocal);
-        try {
-          taskEvents.emit("taskUpdated", updatedLocal);
-        } catch (e) {}
-      }
-    }
-
-    // Add note if provided
-    if (notes.trim()) {
-      const newNote: TaskNote = {
-        id: `note_${Date.now()}`,
-        text: notes.trim(),
-        progress: currentProgress,
-        timestamp: new Date(),
-        userName: user?.name || "Worker",
-      };
-
-      const updatedNotes = [newNote, ...taskNotes];
-      setTaskNotes(updatedNotes);
-      await saveNotes(updatedNotes);
-    }
-
-    setIsUpdating(false);
-    setShowProgressModal(false);
-
-    if (Platform.OS === "web") {
-      alert(
-        `Progress updated to ${currentProgress}%!${notes ? " Note saved." : ""}`,
-      );
-    } else {
-      Alert.alert(
-        "✅ Progress Updated!",
-        `Task progress is now ${currentProgress}%${notes ? "\n\nYour note has been saved." : ""}`,
-        [{ text: "OK" }],
-      );
-    }
-    setNotes("");
-  };
-
-  // Add a standalone note
-  const handleAddNote = async () => {
-    if (!notes.trim()) {
-      if (Platform.OS === "web") {
-        alert("Please enter a note");
-      } else {
-        Alert.alert("Error", "Please enter a note");
-      }
-      return;
-    }
-
-    const newNote: TaskNote = {
-      id: `note_${Date.now()}`,
-      text: notes.trim(),
-      progress: currentProgress,
-      timestamp: new Date(),
-      userName: user?.name || "Worker",
-    };
-
-    const updatedNotes = [newNote, ...taskNotes];
-    setTaskNotes(updatedNotes);
-    await saveNotes(updatedNotes);
-
-    setNotes("");
-    setShowNotesModal(false);
-
-    if (Platform.OS !== "web") {
-      Alert.alert("✅ Note Saved!", "Your note has been added to this task.");
-    }
-  };
-
-  // Delete a note
-  const handleDeleteNote = (noteId: string) => {
-    const confirmDelete = async () => {
-      const updatedNotes = taskNotes.filter((n) => n.id !== noteId);
-      setTaskNotes(updatedNotes);
-      await saveNotes(updatedNotes);
-    };
-
-    if (Platform.OS === "web") {
-      if (confirm("Delete this note?")) {
-        confirmDelete();
-      }
-    } else {
-      Alert.alert("Delete Note", "Are you sure you want to delete this note?", [
-        { text: "Cancel", style: "cancel" },
-        { text: "Delete", style: "destructive", onPress: confirmDelete },
-      ]);
-    }
-  };
-
-  // Format note timestamp
-  const formatNoteTime = (date: Date) => {
-    const now = new Date();
-    const diff = now.getTime() - new Date(date).getTime();
-    const minutes = Math.floor(diff / 60000);
-    const hours = Math.floor(diff / 3600000);
-    const days = Math.floor(diff / 86400000);
-
-    if (minutes < 1) return "Just now";
-    if (minutes < 60) return `${minutes}m ago`;
-    if (hours < 24) return `${hours}h ago`;
-    if (days < 7) return `${days}d ago`;
-    return new Date(date).toLocaleDateString();
-  };
-
-  // Quick complete task
-  const handleCompleteTask = () => {
-    const confirmComplete = () => {
-      setCurrentProgress(100);
-      setTaskStatus("completed");
-      // Fire-and-forget sync to backend so Supervisor sees completion
-      syncStatusToBackend("completed", 100);
-      // Emit local update for demo mode so lists update immediately
-      if (!token || token === "demo_token") {
-        if (task) {
-          const updatedLocal = {
-            ...task,
-            status: "completed" as Task["status"],
-            progress: 100,
-            updatedAt: new Date().toISOString(),
-          };
-          setTask(updatedLocal);
-          try {
-            taskEvents.emit("taskUpdated", updatedLocal);
-          } catch (e) {}
-        }
-      }
-      if (Platform.OS === "web") {
-        alert("Task marked as complete!");
-      } else {
-        Alert.alert(
-          "🎉 Task Completed!",
-          "Great job! This task has been marked as complete.",
-        );
-      }
-    };
-
-    if (Platform.OS === "web") {
-      if (confirm("Mark this task as complete?")) {
-        confirmComplete();
-      }
-    } else {
-      Alert.alert(
-        "Complete Task",
-        "Are you sure you want to mark this task as complete?",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Complete", style: "default", onPress: confirmComplete },
-        ],
-      );
-    }
-  };
-
-  // Start task (change from pending to in_progress)
-  const handleStartTask = () => {
-    setTaskStatus("in_progress");
-    setCurrentProgress(10);
-    if (Platform.OS !== "web") {
-      Alert.alert("🚀 Task Started!", "Good luck with your work!");
-    }
-  };
-
-  const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case "urgent":
-        return colors.error;
-      case "high":
-        return colors.warning;
-      case "medium":
-        return colors.info;
-      default:
-        return colors.text;
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "completed":
-        return "#22c55e";
-      case "in_progress":
-        return colors.primary;
-      case "pending":
-        return colors.warning;
-      default:
-        return colors.textMuted;
-    }
-  };
+  const {
+    user,
+    task,
+    taskStatus,
+    currentProgress,
+    setCurrentProgress,
+    taskNotes,
+    workPhotos,
+    isUpdating,
+    showProgressModal,
+    setShowProgressModal,
+    showNotesModal,
+    setShowNotesModal,
+    notes,
+    setNotes,
+    handleGoBack,
+    openProgressModal,
+    handleUpdateProgress,
+    handleAddNote,
+    handleDeleteNote,
+    handleCompleteTask,
+    handleStartTask,
+  } = useTaskDetail(id);
 
   if (!task) {
     return (
@@ -709,19 +177,19 @@ export default function TaskDetailScreen() {
             <View
               style={[
                 styles.statusIndicator,
-                { backgroundColor: getStatusColor(taskStatus) + "20" },
+                { backgroundColor: getStatusColor(taskStatus, colors) + "20" },
               ]}
             >
               <View
                 style={[
                   styles.statusDot,
-                  { backgroundColor: getStatusColor(taskStatus) },
+                  { backgroundColor: getStatusColor(taskStatus, colors) },
                 ]}
               />
               <Text
                 style={[
                   styles.statusText,
-                  { color: getStatusColor(taskStatus) },
+                  { color: getStatusColor(taskStatus, colors) },
                 ]}
               >
                 {taskStatus === "completed"
@@ -739,11 +207,11 @@ export default function TaskDetailScreen() {
           <View style={styles.badgeRow}>
             <StatusBadge
               label={task.priority.toUpperCase()}
-              color={getPriorityColor(task.priority)}
+              color={getPriorityColor(task.priority, colors)}
             />
             <StatusBadge
               label={taskStatus.replace("_", " ").toUpperCase()}
-              color={getStatusColor(taskStatus)}
+              color={getStatusColor(taskStatus, colors)}
             />
           </View>
 
@@ -888,7 +356,7 @@ export default function TaskDetailScreen() {
               Due Date
             </Text>
             <Text style={[styles.gridValue, { color: colors.text }]}>
-              {formatDate(task.dueDate)}
+              {formatTaskDate(task.dueDate)}
             </Text>
           </View>
           <View

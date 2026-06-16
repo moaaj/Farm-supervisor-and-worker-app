@@ -1,4 +1,5 @@
 const pool = require("../../../db/config");
+const { TASK_PHOTO_COLUMNS } = require("../../../db/column-lists");
 const queue = require("../../infra/queue/queue.service");
 const jobTracker = require("../../infra/queue/job-tracker.service");
 const { uploadTaskPhoto } = require("../../services/image-storage.service");
@@ -40,7 +41,7 @@ async function processPhotoPipeline(payload = {}) {
          gps_verified = COALESCE($5, gps_verified),
          gps_distance = COALESCE($6, gps_distance)
      WHERE id = $7
-     RETURNING *`,
+     RETURNING ${TASK_PHOTO_COLUMNS}`,
     [
       uploadResult.url,
       workerId || null,
@@ -54,7 +55,13 @@ async function processPhotoPipeline(payload = {}) {
   const photo = updateResult.rows[0];
   if (!photo) throw new Error("Uploaded photo metadata row not found");
 
-  const taskResult = await pool.query("SELECT * FROM tasks WHERE id = $1", [Number(taskId)]);
+  const taskResult = await pool.query(
+    `SELECT id, title, description, task_type, status, priority, progress,
+            assigned_to_id, assigned_to_name, created_by_supervisor_id,
+            area_id, area_name, created_at, updated_at
+     FROM tasks WHERE id = $1`,
+    [Number(taskId)],
+  );
   const task = taskResult.rows[0];
   if (!task) throw new Error("Task not found for photo pipeline");
 

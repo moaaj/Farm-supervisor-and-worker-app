@@ -16,8 +16,9 @@ import {
   notifications,
   tasks as mockTasks,
 } from "@/data/mockData";
-import { jobsAPI } from "@/services/api";
 import { taskEvents } from "@/services/events";
+import { selectTasks, useTaskStore } from "@/stores/taskStore";
+import { useShallow } from "zustand/react/shallow";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { Task } from "@/types";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -37,78 +38,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-// Backend row shape for Farm-supervisor /api/tasks (same as Tasks screen)
-interface JobRow {
-  id: string | number;
-  title: string;
-  description?: string;
-  task_type?: string;
-  task_subtype?: string;
-  status?: "Pending" | "In Progress" | "Completed" | "Cancelled";
-  priority?: "Low" | "Medium" | "High";
-  assigned_to_id?: number | string;
-  assigned_to_name?: string;
-  start_date?: string;
-  end_date?: string;
-  created_at?: string;
-  updated_at?: string;
-  progress?: number;
-  area_id?: number | string;
-  area_name?: string;
-  asset_id?: number | string;
-  asset_name?: string;
-  [key: string]: unknown;
-}
-
-// Map API job row to Task for dashboard display
-function jobToTask(j: JobRow): Task {
-  const statusRaw = j.status || "Pending";
-  const statusMap: Record<string, Task["status"]> = {
-    Pending: "pending",
-    "In Progress": "in_progress",
-    Completed: "completed",
-    Cancelled: "pending",
-  };
-  const status = statusMap[statusRaw] || "pending";
-
-  const priorityRaw = j.priority || "Medium";
-  const priorityMap: Record<string, Task["priority"]> = {
-    Low: "low",
-    Medium: "medium",
-    High: "high",
-  };
-  const priority = priorityMap[priorityRaw] || "medium";
-
-  return {
-    id: String(j.id),
-    title: j.title,
-    description: j.description || "",
-    status,
-    priority,
-    dueDate: j.end_date || j.start_date || new Date().toISOString(),
-    createdAt: j.created_at || new Date().toISOString(),
-    updatedAt: j.updated_at || new Date().toISOString(),
-    progress: typeof j.progress === "number" ? j.progress : 0,
-    estimatedHours: 0,
-    photos: [],
-    assignedTo: {
-      id: j.assigned_to_id ? String(j.assigned_to_id) : "",
-      name: j.assigned_to_name || "—",
-      role: "",
-      phone: "",
-      email: "",
-      status: "online",
-    },
-    location: {
-      id: j.area_id ? String(j.area_id) : "",
-      name: j.area_name || "—",
-      address: "",
-      latitude: 0,
-      longitude: 0,
-    },
-  };
-}
 
 // Interface for weekly progress
 interface WeeklyProgressData {
@@ -146,6 +75,8 @@ export default function DashboardScreen() {
   const { user, token, logout, updateAvatar } = useAuth();
   const workerId = user?.id ?? null;
   const hasRealToken = !!token && token !== "demo_token";
+  const storeTasks = useTaskStore(useShallow(selectTasks));
+  const fetchTasksSafe = useTaskStore((s) => s.fetchTasksSafe);
   const [liveNotifications, setLiveNotifications] = useState(notifications);
   const seenEventKeys = useRef<Set<string>>(new Set());
   const { lastEvent } = useRealtimeTasks(workerId, {
@@ -162,7 +93,9 @@ export default function DashboardScreen() {
         return;
       }
       let allTasks: Task[] = hasRealToken
-        ? ((await jobsAPI.getAll({ workerId })) as JobRow[]).map(jobToTask)
+        ? storeTasks.length > 0
+          ? storeTasks
+          : await fetchTasksSafe({ workerId, hasRealToken, force: false })
         : mockTasks;
 
       // Overlay any locally saved progress/status from TaskDetail (demo/offline updates)
@@ -280,7 +213,7 @@ export default function DashboardScreen() {
         hoursWorked: 0,
       });
     }
-  }, [workerId, hasRealToken]);
+  }, [workerId, hasRealToken, storeTasks, fetchTasksSafe]);
 
   // Recalculate progress when screen comes into focus
   useFocusEffect(

@@ -14,6 +14,10 @@ import {
   acquireSocketClient,
   releaseSocketClient,
 } from "@/services/socketClient";
+import {
+  realtimePayloadToTask,
+  useTaskStore,
+} from "@/stores/taskStore";
 import { RealtimeTaskItem } from "@/types";
 
 export type ConnectionStatus =
@@ -143,6 +147,7 @@ export function useRealtimeTasks(
         const item = normalizePayload(payload);
         console.log(`[useRealtimeTasks] received newWork task ${item.id}`);
         setLastEvent({ type: "newWork", task: item });
+        useTaskStore.getState().upsertTask(realtimePayloadToTask(payload));
         setTasks((prev) => {
           if (prev.some((t) => t.id === item.id)) return prev;
           return [...prev, item];
@@ -158,6 +163,7 @@ export function useRealtimeTasks(
         const item = normalizePayload(payload);
         console.log(`[useRealtimeTasks] received taskUpdated task ${item.id}`);
         setLastEvent({ type: "taskUpdated", task: item });
+        useTaskStore.getState().upsertTask(realtimePayloadToTask(payload));
         setTasks((prev) => {
           const found = prev.some((t) => t.id === item.id);
           if (found) {

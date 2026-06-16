@@ -1,13 +1,21 @@
 const express = require("express");
 const router = express.Router();
 const pool = require("../db/config");
-const { hashPassword, verifyPassword, generateToken } = require("../utils/auth");
+const {
+  hashPassword,
+  verifyPassword,
+  generateToken,
+  shouldUpgradePasswordHash,
+} = require("../utils/auth");
+const { authRateLimit } = require("../src/middleware/rate-limit");
+const { requireAuth, attachUserFromToken } = require("../src/middleware/auth");
 const {
   VALID_ROLES,
-  authenticateUser,
   findUserById,
   findUserByLogin,
 } = require("../models/users");
+
+router.use(authRateLimit);
 
 function toUserPayload(user) {
   return {
@@ -82,11 +90,11 @@ router.post("/signup", async (req, res) => {
 
     const existing = resolvedEmployeeCode
       ? await pool.query(
-          "SELECT id FROM users WHERE email = $1 OR username = $2 OR employee_code = $3",
-          [resolvedEmail, resolvedUsername, resolvedEmployeeCode],
+          "SELECT id FROM users WHERE lower(email) = $1 OR lower(username) = $2 OR lower(coalesce(employee_code, '')) = $3",
+          [resolvedEmail, resolvedUsername, resolvedEmployeeCode.toLowerCase()],
         )
       : await pool.query(
-          "SELECT id FROM users WHERE email = $1 OR username = $2",
+          "SELECT id FROM users WHERE lower(email) = $1 OR lower(username) = $2",
           [resolvedEmail, resolvedUsername],
         );
     if (existing.rows.length > 0) {
@@ -175,21 +183,31 @@ router.post("/login", async (req, res) => {
         message: `This account is registered as ${loginRecord.role}. Please use the correct app/account type.`,
       });
     }
-
-    const user = await authenticateUser({
-      login,
-      password: plainPassword,
-      role: role ? String(role).toLowerCase() : null,
-    });
-    if (!user) {
+    if (!verifyPassword(plainPassword, loginRecord.password_hash)) {
       return res.status(401).json({ success: false, message: "Invalid username or password" });
     }
-    if (user.status !== "Active") {
+    if (loginRecord.status !== "Active") {
       return res.status(403).json({ success: false, message: "Account is not active. Please contact administrator." });
     }
 
-    await pool.query("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = $1", [user.id]);
-    const updated = await findUserById(user.id);
+    const profileColumns =
+      "id, role, full_name, email, username, status, phone, profile_image, employee_code, created_at, last_login";
+    const loginUpdate = shouldUpgradePasswordHash(loginRecord.password_hash)
+      ? await pool.query(
+          `UPDATE users
+           SET password_hash = $1, last_login = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $2
+           RETURNING ${profileColumns}`,
+          [hashPassword(plainPassword), loginRecord.id],
+        )
+      : await pool.query(
+          `UPDATE users
+           SET last_login = CURRENT_TIMESTAMP
+           WHERE id = $1
+           RETURNING ${profileColumns}`,
+          [loginRecord.id],
+        );
+    const updated = loginUpdate.rows[0];
     if (!updated) {
       return res.status(401).json({ success: false, message: "Invalid username or password" });
     }
@@ -224,20 +242,13 @@ router.post("/logout", async (req, res) => {
 // ============================================
 // GET PROFILE - Get current supervisor profile
 // ============================================
-router.get("/profile", async (req, res) => {
+router.get("/profile", requireAuth, async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.status(401).json({ success: false, message: "Authorization required" });
+    const user = await findUserById(req.user.userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
     }
-    const result = await pool.query(
-      `SELECT id, role, full_name, email, username, employee_code, status, profile_image, phone, created_at, last_login
-       FROM users WHERE role = 'supervisor' ORDER BY id LIMIT 1`,
-    );
-    if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, message: "Supervisor not found" });
-    }
-    res.json({ success: true, user: toUserPayload(result.rows[0]) });
+    res.json({ success: true, user: toUserPayload(user) });
   } catch (error) {
     console.error("Profile error:", error);
     res.status(500).json({ success: false, message: "Failed to fetch profile" });
@@ -250,7 +261,7 @@ router.get("/profile", async (req, res) => {
 router.get("/check-email/:email", async (req, res) => {
   try {
     const { email } = req.params;
-    const result = await pool.query("SELECT id FROM users WHERE email = $1", [email.toLowerCase()]);
+    const result = await pool.query("SELECT id FROM users WHERE lower(email) = $1", [email.toLowerCase()]);
     res.json({ success: true, available: result.rows.length === 0 });
   } catch (error) {
     console.error('Check email error:', error);
@@ -267,7 +278,7 @@ router.get("/check-email/:email", async (req, res) => {
 router.get("/check-username/:username", async (req, res) => {
   try {
     const { username } = req.params;
-    const result = await pool.query("SELECT id FROM users WHERE username = $1", [username.toLowerCase()]);
+    const result = await pool.query("SELECT id FROM users WHERE lower(username) = $1", [username.toLowerCase()]);
     res.json({ success: true, available: result.rows.length === 0 });
   } catch (error) {
     console.error('Check username error:', error);
@@ -281,12 +292,15 @@ router.get("/check-username/:username", async (req, res) => {
 // ============================================
 // UPDATE PROFILE - Update supervisor profile
 // ============================================
-router.put("/profile", async (req, res) => {
+router.put("/profile", requireAuth, async (req, res) => {
   try {
     const { id, fullName, email, phone, profileImage } = req.body;
-    if (!id) return res.status(400).json({ success: false, message: "User ID is required" });
+    const userId = Number(id || req.user.userId);
+    if (!userId || userId !== req.user.userId) {
+      return res.status(403).json({ success: false, message: "You can only update your own profile" });
+    }
     if (email) {
-      const emailCheck = await pool.query("SELECT id FROM users WHERE email = $1 AND id != $2", [email.toLowerCase(), id]);
+      const emailCheck = await pool.query("SELECT id FROM users WHERE email = $1 AND id != $2", [email.toLowerCase(), userId]);
       if (emailCheck.rows.length > 0) {
         return res.status(409).json({ success: false, message: "Email already in use by another account" });
       }
@@ -298,11 +312,11 @@ router.put("/profile", async (req, res) => {
            phone = COALESCE($3, phone),
            profile_image = COALESCE($4, profile_image),
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $5 AND role = 'supervisor'
+       WHERE id = $5
        RETURNING id, role, full_name, email, username, employee_code, status, profile_image, phone, created_at, last_login`,
-      [fullName, email?.toLowerCase(), phone, profileImage, id],
+      [fullName, email?.toLowerCase(), phone, profileImage, userId],
     );
-    if (result.rows.length === 0) return res.status(404).json({ success: false, message: "Supervisor not found" });
+    if (result.rows.length === 0) return res.status(404).json({ success: false, message: "User not found" });
     res.json({ success: true, message: "Profile updated successfully", user: toUserPayload(result.rows[0]) });
   } catch (error) {
     console.error('Update profile error:', error);
@@ -316,26 +330,30 @@ router.put("/profile", async (req, res) => {
 // ============================================
 // CHANGE PASSWORD - Update supervisor password
 // ============================================
-router.put("/change-password", async (req, res) => {
+router.put("/change-password", requireAuth, async (req, res) => {
   try {
     const { id, currentPassword, newPassword } = req.body;
-    if (!id || !currentPassword || !newPassword) {
+    const userId = Number(id || req.user.userId);
+    if (!userId || userId !== req.user.userId) {
+      return res.status(403).json({ success: false, message: "You can only change your own password" });
+    }
+    if (!currentPassword || !newPassword) {
       return res.status(400).json({ success: false, message: "All fields are required" });
     }
     if (newPassword.length < 6) {
       return res.status(400).json({ success: false, message: "New password must be at least 6 characters" });
     }
     const result = await pool.query(
-      "SELECT password_hash FROM users WHERE id = $1 AND role = 'supervisor'",
-      [id],
+      "SELECT password_hash FROM users WHERE id = $1",
+      [userId],
     );
-    if (result.rows.length === 0) return res.status(404).json({ success: false, message: "Supervisor not found" });
+    if (result.rows.length === 0) return res.status(404).json({ success: false, message: "User not found" });
     if (!verifyPassword(currentPassword, result.rows[0].password_hash)) {
       return res.status(401).json({ success: false, message: "Current password is incorrect" });
     }
     await pool.query("UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2", [
       hashPassword(newPassword),
-      id,
+      userId,
     ]);
     res.json({ success: true, message: "Password changed successfully" });
   } catch (error) {
@@ -353,12 +371,16 @@ router.put("/change-password", async (req, res) => {
 router.get("/profile/:id", async (req, res) => {
   try {
     const { id } = req.params;
+    const requester = attachUserFromToken(req);
+    if (requester && Number(id) !== requester.userId && requester.role !== "supervisor") {
+      return res.status(403).json({ success: false, message: "Insufficient permissions" });
+    }
     const user = await pool.query(
       `SELECT id, role, full_name, email, username, employee_code, status, profile_image, phone, created_at, last_login
-       FROM users WHERE id = $1 AND role = 'supervisor'`,
+       FROM users WHERE id = $1`,
       [id],
     );
-    if (user.rows.length === 0) return res.status(404).json({ success: false, message: "Supervisor not found" });
+    if (user.rows.length === 0) return res.status(404).json({ success: false, message: "User not found" });
     res.json({ success: true, user: toUserPayload(user.rows[0]) });
   } catch (error) {
     console.error('Get profile error:', error);

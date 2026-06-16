@@ -11,6 +11,7 @@
     "android": "node scripts/start-with-backend.js --android",
     "ios": "node scripts/start-with-backend.js --ios",
     "web": "node scripts/start-with-backend.js --web",
+    "web:demo": "cross-env EXPO_NO_DOCTOR=1 CI=1 EXPO_OFFLINE=1 npx expo start --port 8083 --web",
     "lint": "expo lint",
     "build:apk": "eas build --platform android --profile preview",
     "build:apk:local": "eas build --platform android --profile preview --local"
@@ -55,7 +56,8 @@
     "react-native-web": "~0.21.0",
     "react-native-worklets": "0.5.1",
     "socket.io": "^4.8.3",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "zustand": "^5.0.12"
   },
   "devDependencies": {
     "@types/react": "~19.1.0",

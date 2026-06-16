@@ -1,23 +1,12 @@
 /**
- * Compact Create Task screen: title, description, assigned worker, optional due date.
- * Saves via REST API; backend emits "newWork" to Socket.IO room worker-{WORKER_ID} for real-time Worker app delivery.
+ * Compact Create Task screen: layout only. Logic in useQuickCreateTask.
  */
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { createTask, fetchWorkers, type Task, type Worker } from '@/services/taskService';
-import {
-  fetchRecommendedWorkers,
-  logRecommendationSelection,
-  submitRecommendationFeedback,
-  type WorkerRecommendation,
-} from '@/services/workerService';
-import { useTaskStore } from '@/stores/taskStore';
+import { useQuickCreateTask } from '@/hooks/useQuickCreateTask';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -26,176 +15,35 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function CreateTaskScreen() {
-  const router = useRouter();
-  const addOptimisticTask = useTaskStore((state) => state.addOptimisticTask);
-  const reconcileOptimisticTask = useTaskStore((state) => state.reconcileOptimisticTask);
-  const removeTask = useTaskStore((state) => state.removeTask);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [workers, setWorkers] = useState<Worker[]>([]);
-  const [selectedWorker, setSelectedWorker] = useState<Worker | null>(null);
-  const [taskType, setTaskType] = useState('General Work');
-  const [area, setArea] = useState('');
-  const [recommendations, setRecommendations] = useState<WorkerRecommendation[]>([]);
-  const [recommendationId, setRecommendationId] = useState<string | null>(null);
-  const [recommendationLoading, setRecommendationLoading] = useState(false);
-  const [recommendationFeedback, setRecommendationFeedback] = useState<boolean | null>(null);
-  const [dueDate, setDueDate] = useState<Date | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const submitLockRef = useRef(false);
-  const recommendationKeyRef = useRef('');
-
-  const loadWorkers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const res = await fetchWorkers();
-    if (res.success && res.data) setWorkers(res.data);
-    else setError(res.error || 'Failed to load workers');
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    loadWorkers();
-  }, [loadWorkers]);
-
-  useEffect(() => {
-    const normalizedTaskType = taskType.trim();
-    const normalizedArea = area.trim();
-    if (!normalizedTaskType) {
-      setRecommendations([]);
-      return;
-    }
-    const key = `${normalizedTaskType}::${normalizedArea}`;
-    if (recommendationKeyRef.current === key) return;
-    recommendationKeyRef.current = key;
-
-    let cancelled = false;
-    setRecommendationLoading(true);
-    const timer = setTimeout(async () => {
-      const rec = await fetchRecommendedWorkers({
-        taskType: normalizedTaskType,
-        area: normalizedArea || undefined,
-        topK: 3,
-      });
-      if (cancelled) return;
-      setRecommendationLoading(false);
-      if (rec.success && rec.data?.recommendations) {
-        setRecommendations(rec.data.recommendations);
-        setRecommendationId((rec.data as any).recommendationId || null);
-      } else {
-        setRecommendations([]);
-        setRecommendationId(null);
-      }
-    }, 120);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [taskType, area]);
-
-  const showAlert = (title: string, message: string) => {
-    if (Platform.OS === 'web') window.alert(`${title}: ${message}`);
-    else Alert.alert(title, message);
-  };
-
-  const handleSubmit = async () => {
-    if (submitLockRef.current || submitting) {
-      return;
-    }
-    if (!title.trim()) {
-      showAlert('Validation', 'Task title is required.');
-      return;
-    }
-    if (!selectedWorker) {
-      showAlert('Validation', 'Please select a worker.');
-      return;
-    }
-    const start = dueDate || new Date();
-    const end = dueDate ? new Date(dueDate) : new Date(start);
-    if (!dueDate) end.setDate(end.getDate() + 1);
-
-    submitLockRef.current = true;
-    setSubmitting(true);
-    setError(null);
-    let tempTaskId: number | null = null;
-    try {
-      const clientRequestId = `create-task-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      tempTaskId = -Date.now();
-      const optimisticTask: Task = {
-        id: tempTaskId,
-        title: title.trim(),
-        description: description.trim() || '',
-        task_type: taskType,
-        task_subtype: null,
-        status: 'Pending',
-        priority: 'Medium',
-        assigned_to_id: selectedWorker.id,
-        assigned_to_name: selectedWorker.name,
-        start_date: start.toISOString().split('T')[0],
-        end_date: end.toISOString().split('T')[0],
-        progress: 0,
-        area_id: null,
-        area_name: area || null,
-        asset_id: null,
-        asset_name: null,
-        created_by: 'Supervisor',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        ...( { client_request_id: clientRequestId } as any ),
-      };
-      addOptimisticTask(optimisticTask);
-
-      const res = await createTask({
-        title: title.trim(),
-        description: description.trim() || undefined,
-        taskType,
-        priority: 'Medium',
-        assignedToId: selectedWorker.id,
-        assignedToName: selectedWorker.name,
-        startDate: start.toISOString().split('T')[0],
-        endDate: end.toISOString().split('T')[0],
-        areaName: area || undefined,
-        createdBy: 'Supervisor',
-        clientRequestId,
-      });
-      if (res.success && res.data) {
-        reconcileOptimisticTask(tempTaskId, res.data);
-        if (recommendationId && selectedWorker?.id) {
-          await logRecommendationSelection({
-            recommendationId,
-            selectedWorkerId: selectedWorker.id,
-            taskId: res.data.id,
-          });
-          if (recommendationFeedback != null) {
-            await submitRecommendationFeedback({
-              recommendationId,
-              useful: recommendationFeedback,
-            });
-          }
-        }
-        showAlert('Success', `Task assigned to ${selectedWorker.name}. Worker app will receive it in real time.`);
-        router.back();
-      } else {
-        if (tempTaskId != null) removeTask(tempTaskId);
-        setError(res.error || 'Failed to create task');
-        showAlert('Error', res.error || 'Failed to create task');
-      }
-    } catch (err) {
-      if (tempTaskId != null) removeTask(tempTaskId);
-      const msg = err instanceof Error ? err.message : 'Network or server error';
-      setError(msg);
-      showAlert('Error', msg);
-    } finally {
-      setSubmitting(false);
-      submitLockRef.current = false;
-    }
-  };
+  const {
+    title,
+    setTitle,
+    description,
+    setDescription,
+    workers,
+    selectedWorker,
+    setSelectedWorker,
+    taskType,
+    setTaskType,
+    area,
+    setArea,
+    recommendations,
+    recommendationLoading,
+    recommendationFeedback,
+    setRecommendationFeedback,
+    dueDate,
+    setDueDate,
+    loading,
+    submitting,
+    error,
+    showDatePicker,
+    setShowDatePicker,
+    handleSubmit,
+    router,
+  } = useQuickCreateTask();
 
   if (loading) {
     return (
@@ -462,40 +310,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 6,
   },
-  recommendationTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#33691E',
-  },
-  recommendationTop: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#2E7D32',
-    marginBottom: 4,
-  },
-  recommendationReason: {
-    fontSize: 12,
-    color: '#4E5D52',
-    marginBottom: 10,
-  },
-  recommendationChips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  feedbackRow: {
-    marginBottom: 10,
-  },
-  feedbackLabel: {
-    fontSize: 12,
-    color: '#4E5D52',
-    marginBottom: 6,
-    fontWeight: '600',
-  },
-  feedbackButtons: {
-    flexDirection: 'row',
-    gap: 8,
-  },
+  recommendationTitle: { fontSize: 14, fontWeight: '700', color: '#33691E' },
+  recommendationTop: { fontSize: 13, fontWeight: '700', color: '#2E7D32', marginBottom: 4 },
+  recommendationReason: { fontSize: 12, color: '#4E5D52', marginBottom: 10 },
+  recommendationChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  feedbackRow: { marginBottom: 10 },
+  feedbackLabel: { fontSize: 12, color: '#4E5D52', marginBottom: 6, fontWeight: '600' },
+  feedbackButtons: { flexDirection: 'row', gap: 8 },
   feedbackButton: {
     backgroundColor: '#ffffff',
     borderWidth: 1,
@@ -504,18 +325,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  feedbackButtonActive: {
-    backgroundColor: '#2E7D32',
-    borderColor: '#2E7D32',
-  },
-  feedbackButtonText: {
-    fontSize: 12,
-    color: '#1B5E20',
-    fontWeight: '600',
-  },
-  feedbackButtonTextActive: {
-    color: '#fff',
-  },
+  feedbackButtonActive: { backgroundColor: '#2E7D32', borderColor: '#2E7D32' },
+  feedbackButtonText: { fontSize: 12, color: '#1B5E20', fontWeight: '600' },
+  feedbackButtonTextActive: { color: '#fff' },
   dateWrap: { marginBottom: 8 },
   webDateInput: {
     width: '100%',

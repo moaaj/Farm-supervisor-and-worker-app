@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
+import { getAuthHeaders } from '@/services/authenticatedFetch';
 
 const WORKERS_API = `${API_BASE_URL}/workers`;
 
@@ -142,9 +143,7 @@ export const createWorker = async (payload: CreateWorkerPayload): Promise<ApiRes
   try {
     const response = await fetch(WORKERS_API, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: await getAuthHeaders(),
       body: JSON.stringify(payload),
     });
 
@@ -167,9 +166,7 @@ export const updateWorker = async (id: number, payload: UpdateWorkerPayload): Pr
   try {
     const response = await fetch(`${WORKERS_API}/${id}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: await getAuthHeaders(),
       body: JSON.stringify(payload),
     });
 
@@ -192,6 +189,7 @@ export const deleteWorker = async (id: number): Promise<ApiResponse<void>> => {
   try {
     const response = await fetch(`${WORKERS_API}/${id}`, {
       method: 'DELETE',
+      headers: await getAuthHeaders(),
     });
 
     if (!response.ok) {
