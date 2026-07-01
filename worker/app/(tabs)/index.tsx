@@ -12,6 +12,11 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtimeTasks } from "@/hooks/useRealtimeTasks";
 import {
+  canopyClockIn,
+  canopyClockOut,
+  useCanopyNetDashboard,
+} from "@/hooks/useCanopyNetData";
+import {
   currentWorker,
   notifications,
   tasks as mockTasks,
@@ -83,6 +88,14 @@ export default function DashboardScreen() {
     showAlertOnError: false,
     authToken: token,
   });
+
+  const {
+    weather: canopyWeather,
+    sections: canopySections,
+    loading: canopyLoading,
+    refresh: refreshCanopy,
+  } = useCanopyNetDashboard();
+  const [attendanceBusy, setAttendanceBusy] = useState(false);
 
   // Calculate weekly progress and today's stats from backend tasks
   const calculateProgressAndStats = useCallback(async () => {
@@ -295,10 +308,38 @@ export default function DashboardScreen() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    calculateProgressAndStats().then(() => {
+    Promise.all([calculateProgressAndStats(), refreshCanopy()]).finally(() => {
       setTimeout(() => setRefreshing(false), 500);
     });
-  }, [calculateProgressAndStats]);
+  }, [calculateProgressAndStats, refreshCanopy]);
+
+  const handleCanopyClockIn = async () => {
+    if (!workerId) return;
+    setAttendanceBusy(true);
+    try {
+      await canopyClockIn(workerId);
+      await refreshCanopy();
+      Alert.alert('Clocked in', 'CanopyNet attendance recorded.');
+    } catch (err) {
+      Alert.alert('Attendance', err instanceof Error ? err.message : 'Clock-in failed');
+    } finally {
+      setAttendanceBusy(false);
+    }
+  };
+
+  const handleCanopyClockOut = async () => {
+    if (!workerId) return;
+    setAttendanceBusy(true);
+    try {
+      await canopyClockOut(workerId);
+      await refreshCanopy();
+      Alert.alert('Clocked out', 'CanopyNet attendance recorded.');
+    } catch (err) {
+      Alert.alert('Attendance', err instanceof Error ? err.message : 'Clock-out failed');
+    } finally {
+      setAttendanceBusy(false);
+    }
+  };
 
   // --- Logout Logic ---
   const handleLogout = () => {
@@ -741,6 +782,62 @@ export default function DashboardScreen() {
           </Card>
         </View>
 
+        {/* CanopyNet field data */}
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          CanopyNet Field Data
+        </Text>
+        <Card variant="elevated" style={styles.canopyCard}>
+          {canopyLoading && !canopyWeather ? (
+            <Text style={{ color: colors.textSecondary }}>Loading sensors…</Text>
+          ) : (
+            <>
+              {canopyWeather ? (
+                <View style={styles.canopyWeatherRow}>
+                  <IconSymbol name="cloud.sun.fill" size={22} color={colors.primary} />
+                  <View style={styles.canopyWeatherInfo}>
+                    <Text style={[styles.canopyWeatherTitle, { color: colors.text }]}>
+                      {canopyWeather.device || 'Weather station'}
+                    </Text>
+                    <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
+                      {[canopyWeather.windSpeed, canopyWeather.rainRate, canopyWeather.windDirection]
+                        .filter(Boolean)
+                        .join(' · ') || 'Live station data'}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+              <View style={styles.canopyMetaRow}>
+                {canopySections.slice(0, 4).map((s) => (
+                  <View key={s.key} style={styles.canopyMetaItem}>
+                    <Text style={[styles.canopyMetaValue, { color: colors.text }]}>
+                      {s.status === 'ok' ? s.count : '—'}
+                    </Text>
+                    <Text style={[styles.canopyMetaLabel, { color: colors.textMuted }]}>
+                      {s.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.attendanceRow}>
+                <TouchableOpacity
+                  style={[styles.attendanceBtn, { backgroundColor: colors.primary }]}
+                  onPress={handleCanopyClockIn}
+                  disabled={attendanceBusy}
+                >
+                  <Text style={styles.attendanceBtnText}>Clock In</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.attendanceBtn, { backgroundColor: colors.warning }]}
+                  onPress={handleCanopyClockOut}
+                  disabled={attendanceBusy}
+                >
+                  <Text style={styles.attendanceBtnText}>Clock Out</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+        </Card>
+
         {/* --- ACTIVE TASKS SECTION --- */}
         <View style={styles.sectionHeader}>
           <Text
@@ -956,6 +1053,61 @@ const styles = StyleSheet.create({
   },
   statValue: { fontSize: FontSizes.xxl, fontWeight: FontWeights.bold },
   statLabel: { fontSize: FontSizes.sm },
+
+  canopyCard: {
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.lg,
+    padding: Spacing.md,
+  },
+  canopyWeatherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  canopyWeatherInfo: { flex: 1 },
+  canopyWeatherTitle: {
+    fontSize: FontSizes.md,
+    fontWeight: FontWeights.bold,
+  },
+  canopyMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  canopyMetaItem: {
+    flex: 1,
+    minWidth: '40%',
+    alignItems: 'center',
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    backgroundColor: 'rgba(0,0,0,0.03)',
+  },
+  canopyMetaValue: {
+    fontSize: FontSizes.lg,
+    fontWeight: FontWeights.bold,
+  },
+  canopyMetaLabel: {
+    fontSize: FontSizes.xs,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  attendanceRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  attendanceBtn: {
+    flex: 1,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    alignItems: 'center',
+  },
+  attendanceBtnText: {
+    color: '#FFF',
+    fontWeight: FontWeights.bold,
+    fontSize: FontSizes.sm,
+  },
 
   // --- TASK STYLES ---
   taskCard: {

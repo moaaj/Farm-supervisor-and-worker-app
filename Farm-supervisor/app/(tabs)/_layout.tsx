@@ -76,6 +76,7 @@ export default function TabLayout() {
     <View style={styles.container}>
       <Tabs
         screenOptions={{
+          lazy: true,
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.tabIconDefault,
           
@@ -181,6 +182,29 @@ export default function TabLayout() {
                 ]}
               >
                 <IconSymbol size={24} name="house.fill" color={focused ? '#FFFFFF' : color} />
+              </View>
+            ),
+          }}
+        />
+
+        {/* CanopyNet IoT — second tab for visibility */}
+        <Tabs.Screen
+          name="canopynet"
+          options={{
+            title: 'IoT',
+            headerShown: false,
+            tabBarIcon: ({ color, focused }) => (
+              <View
+                style={[
+                  styles.iconContainer,
+                  focused && { backgroundColor: colors.primary, transform: [{ scale: 1.05 }] },
+                ]}
+              >
+                <IconSymbol
+                  size={22}
+                  name="sensors"
+                  color={focused ? '#FFFFFF' : color}
+                />
               </View>
             ),
           }}

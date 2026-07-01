@@ -7,6 +7,7 @@ import { fetchAssets } from "@/services/assetService";
 import { fetchAreas } from "@/services/areaService";
 import { fetchAIInsights } from "@/services/aiChatService";
 import { useDashboardWeather } from "@/hooks/use-dashboard-weather";
+import { useCanopyNetWeather } from "@/hooks/useCanopyNetData";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
@@ -79,6 +80,7 @@ export default function DashboardScreen() {
   const [recentTasks, setRecentTasks] = useState<Task[]>([]);
   const [aiInsights, setAiInsights] = useState<string[]>([]);
   const { weather, refreshWeather } = useDashboardWeather();
+  const { weather: canopyWeather, loading: canopyWeatherLoading, refresh: refreshCanopyWeather } = useCanopyNetWeather();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -166,14 +168,16 @@ export default function DashboardScreen() {
     useCallback(() => {
       loadDashboardData();
       void refreshWeather("focus");
-    }, [loadDashboardData, refreshWeather]),
+      void refreshCanopyWeather();
+    }, [loadDashboardData, refreshWeather, refreshCanopyWeather]),
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadDashboardData();
     void refreshWeather("pull");
-  }, [loadDashboardData, refreshWeather]);
+    void refreshCanopyWeather();
+  }, [loadDashboardData, refreshWeather, refreshCanopyWeather]);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -298,8 +302,48 @@ export default function DashboardScreen() {
             <Text style={styles.weatherUpdatedAt}>
               Updated {new Date(weather.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
             </Text>
+            {canopyWeather ? (
+              <View style={styles.canopyWeatherStrip}>
+                <Text style={styles.canopyWeatherLabel}>CanopyNet station</Text>
+                <Text style={styles.canopyWeatherText} numberOfLines={1}>
+                  {[canopyWeather.device, canopyWeather.windSpeed, canopyWeather.rainRate]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
+
+        {/* CanopyNet IoT — tap to open full monitor */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => router.push("/canopynet")}
+          style={[styles.canopyPromoWrap, { paddingHorizontal: hPad }]}
+        >
+          <View style={styles.canopyPromoCard}>
+            <View style={styles.canopyPromoIcon}>
+              <IconSymbol name="sensors" size={26} color="#FFFFFF" />
+            </View>
+            <View style={styles.canopyPromoBody}>
+              <Text style={styles.canopyPromoTitle}>CanopyNet IoT</Text>
+              {canopyWeatherLoading ? (
+                <Text style={styles.canopyPromoSub}>Loading live station data…</Text>
+              ) : canopyWeather ? (
+                <Text style={styles.canopyPromoSub} numberOfLines={2}>
+                  {[canopyWeather.device, canopyWeather.windSpeed, canopyWeather.rainRate]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              ) : (
+                <Text style={styles.canopyPromoSub}>
+                  Weather, devices, UGV, workforce — tap to open
+                </Text>
+              )}
+            </View>
+            <IconSymbol name="chevron.right" size={22} color="#B2DFDB" />
+          </View>
+        </TouchableOpacity>
 
         {/* Quick Stats */}
         <View style={[styles.statsContainer, { paddingHorizontal: hPad }]}>
@@ -380,6 +424,16 @@ export default function DashboardScreen() {
               cardWidth={tileWidth}
             />
           </TouchableOpacity>
+
+            <TouchableOpacity onPress={() => router.push("/canopynet")}>
+              <ActionCard
+                title="CanopyNet IoT"
+                subtitle="Sensors & analytics"
+                icon="sensors"
+                color="#00897B"
+                cardWidth={tileWidth}
+              />
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -721,6 +775,60 @@ const styles = StyleSheet.create({
     color: "rgba(227,242,253,0.9)",
     fontSize: 11,
     textAlign: "right",
+  },
+  canopyWeatherStrip: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.2)",
+  },
+  canopyWeatherLabel: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "rgba(255,255,255,0.75)",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  canopyWeatherText: {
+    fontSize: 12,
+    color: "#FFFFFF",
+    fontWeight: "600",
+  },
+  canopyPromoWrap: {
+    marginBottom: 16,
+  },
+  canopyPromoCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#00695C",
+    borderRadius: 14,
+    padding: 14,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: "#004D40",
+  },
+  canopyPromoIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  canopyPromoBody: {
+    flex: 1,
+  },
+  canopyPromoTitle: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "800",
+    marginBottom: 2,
+  },
+  canopyPromoSub: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 12,
+    lineHeight: 16,
   },
 
   statsContainer: {

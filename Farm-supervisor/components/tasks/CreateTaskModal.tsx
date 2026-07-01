@@ -9,12 +9,12 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
-  SafeAreaView,
   ScrollView,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { tasksScreenStyles as styles } from './tasksScreenStyles';
 
 type CreateTaskForm = ReturnType<typeof useCreateTaskForm>;

@@ -22,6 +22,7 @@ const requestLogger = require("./src/middleware/request-logger");
 const requestTimeout = require("./src/middleware/request-timeout");
 const errorHandler = require("./src/middleware/error-handler");
 const { apiRateLimit } = require("./src/middleware/rate-limit");
+const { warmCanopyNetAuth } = require("./src/modules/canopynet/canopynetAuth");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -79,6 +80,7 @@ const recommendWorkersRoutes = require("./routes/recommend-workers");
 const tasksDomainRoutes = require("./src/modules/tasks/tasks.route");
 const aiDomainRoutes = require("./src/modules/ai/ai.route");
 const workersDomainRoutes = require("./src/modules/workers/workers.route");
+const canopynetRoutes = require("./src/modules/canopynet/canopynet.route");
 
 const usersRouter = createUsersRouter();
 
@@ -98,6 +100,7 @@ function buildApiRouters() {
     { path: "/domain/tasks", router: tasksDomainRoutes },
     { path: "/domain/ai", router: aiDomainRoutes },
     { path: "/domain/workers", router: workersDomainRoutes },
+    { path: "/canopynet", router: canopynetRoutes },
   ]);
 
   // v1 mirrors legacy behavior.
@@ -115,6 +118,7 @@ function buildApiRouters() {
     { path: "/domain/tasks", router: tasksDomainRoutes },
     { path: "/domain/ai", router: aiDomainRoutes },
     { path: "/domain/workers", router: workersDomainRoutes },
+    { path: "/canopynet", router: canopynetRoutes },
   ]);
 
   // v2 can be gradually enabled by feature flags.
@@ -144,11 +148,36 @@ function buildApiRouters() {
     { path: "/domain/tasks", router: tasksDomainRoutes },
     { path: "/domain/ai", router: aiDomainRoutes },
     { path: "/domain/workers", router: workersDomainRoutes },
+    { path: "/canopynet", router: canopynetRoutes },
   ]);
   return { legacyRouter, v1Router, v2Router };
 }
 
 mountVersionedApi(app, buildApiRouters);
+
+app.get("/api", (_req, res) => {
+  res.json({
+    success: true,
+    message: "Farm Supervisor API",
+    versions: {
+      legacy: "/api",
+      v1: "/api/v1",
+      v2: "/api/v2",
+    },
+    endpoints: {
+      health: "/api/health",
+      ready: "/api/ready",
+      metrics: "/api/metrics",
+      auth: "/api/auth/login",
+      tasks: "/api/tasks",
+      workers: "/api/workers",
+      assets: "/api/assets",
+      areas: "/api/areas",
+      dashboard: "/api/dashboard",
+      canopynet: "/api/canopynet",
+    },
+  });
+});
 
 app.get("/api/feature-flags", async (_req, res, next) => {
   try {
@@ -281,6 +310,15 @@ async function startServer() {
         metrics: `/api/metrics`,
       },
       corsOrigins: allowedOrigins.length ? allowedOrigins : ["*"],
+    });
+    void warmCanopyNetAuth().then((token) => {
+      if (token) {
+        logger.info("canopynet_auth_warmed", { authenticated: true });
+      } else if (process.env.CANOPYNET_EMAIL || process.env.CANOPYNET_USERNAME) {
+        logger.warn("canopynet_auth_warm_failed", {
+          hint: "Check CANOPYNET_EMAIL and CANOPYNET_PASSWORD in backend .env",
+        });
+      }
     });
   });
 }

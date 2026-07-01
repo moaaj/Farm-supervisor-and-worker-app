@@ -120,6 +120,10 @@ export const API_ENDPOINTS = {
   TREES: '/trees',
   TREE_BY_ID: (id: string) => `/trees/${id}`,
   
+  // CanopyNet proxy (external IoT / farm ops API)
+  CANOPYNET: '/canopynet',
+  CANOPYNET_CATALOG: '/canopynet',
+  
   // Dashboard
   DASHBOARD: '/dashboard',
   DASHBOARD_WEATHER: '/dashboard/weather',

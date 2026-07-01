@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Platform,
   Linking,
+  RefreshControl,
 } from 'react-native';
 import * as Location from 'expo-location';
 import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
@@ -14,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Colors, Spacing, FontSizes, FontWeights, BorderRadius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useCanopyNetMapData } from '@/hooks/useCanopyNetData';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -23,6 +25,7 @@ import { tasks, locations } from '@/data/mockData';
 export default function MapScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const colors = Colors[colorScheme];
+  const { devices, blocks, loading: canopyLoading, refresh: refreshCanopyMap } = useCanopyNetMapData();
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
   const [currentRegion, setCurrentRegion] = useState<Region | null>(null);
@@ -45,14 +48,36 @@ export default function MapScreen() {
     };
   };
 
-  const mapPins = useMemo(
-    () =>
-      locations.map((location, index) => ({
+  const mapPins = useMemo(() => {
+    const canopyRaw = [
+      ...devices.map((item, index) => ({
+        id: `cn-device-${index}`,
+        name: String((item as Record<string, unknown>).name ?? (item as Record<string, unknown>).device_id ?? `Device ${index + 1}`),
+        type: 'device' as const,
+        source: 'CanopyNet',
+        ...(item as Record<string, unknown>),
+      })),
+      ...blocks.map((item, index) => ({
+        id: `cn-block-${index}`,
+        name: String((item as Record<string, unknown>).name ?? (item as Record<string, unknown>).block_name ?? `Block ${index + 1}`),
+        type: 'block' as const,
+        source: 'CanopyNet',
+        ...(item as Record<string, unknown>),
+      })),
+    ];
+
+    if (canopyRaw.length > 0) {
+      return canopyRaw.map((location, index) => ({
         ...location,
         ...resolveCoordinates(location, index),
-      })),
-    [],
-  );
+      }));
+    }
+
+    return locations.map((location, index) => ({
+      ...location,
+      ...resolveCoordinates(location, index),
+    }));
+  }, [devices, blocks]);
 
   const initialRegion = useMemo<Region>(() => {
     const first = mapPins[0];
@@ -100,6 +125,11 @@ export default function MapScreen() {
     return 'completed';
   };
 
+  const pinSubtitle = (pin: (typeof mapPins)[number]) => {
+    if ('address' in pin && pin.address) return String(pin.address);
+    return `${pin.latitude.toFixed(4)}, ${pin.longitude.toFixed(4)}`;
+  };
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'active':
@@ -114,9 +144,12 @@ export default function MapScreen() {
   };
 
   const handleGetDirections = () => {
-    const location = locations.find((l) => l.id === selectedLocation);
+    const location = mapPins.find((l) => l.id === selectedLocation);
     if (!location) return;
-    const query = encodeURIComponent(location.address);
+    const query =
+      'address' in location && location.address
+        ? encodeURIComponent(String(location.address))
+        : `${location.latitude},${location.longitude}`;
     const url = Platform.select({
       ios: `maps:0,0?q=${query}`,
       android: `geo:0,0?q=${query}`,
@@ -125,7 +158,7 @@ export default function MapScreen() {
     if (url) Linking.openURL(url);
   };
 
-  const selectedLocationData = locations.find((l) => l.id === selectedLocation);
+  const selectedLocationData = mapPins.find((l) => l.id === selectedLocation);
   const selectedLocationTasks = selectedLocation ? getTasksForLocation(selectedLocation) : [];
 
   return (
@@ -135,7 +168,9 @@ export default function MapScreen() {
         <View>
           <Text style={[styles.title, { color: colors.text }]}>Work Locations</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            {locations.length} locations • {tasks.filter((t) => t.status === 'in_progress').length} active
+            {canopyLoading
+              ? 'Loading CanopyNet…'
+              : `${mapPins.length} pins${devices.length + blocks.length > 0 ? ' · CanopyNet' : ''} • ${tasks.filter((t) => t.status === 'in_progress').length} active`}
           </Text>
         </View>
         <View style={[styles.viewToggle, { backgroundColor: colors.backgroundSecondary }]}>
@@ -213,7 +248,7 @@ export default function MapScreen() {
                       key={pin.id}
                       coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
                       title={pin.name}
-                      description={pin.address}
+                      description={pinSubtitle(pin)}
                       pinColor={isSelected ? colors.primary : getStatusColor(status)}
                       onPress={() => setSelectedLocation(pin.id)}
                     />
@@ -297,7 +332,7 @@ export default function MapScreen() {
                       {selectedLocationData.name}
                     </Text>
                     <Text style={[styles.locationAddress, { color: colors.textSecondary }]}>
-                      {selectedLocationData.address}
+                      {pinSubtitle(selectedLocationData)}
                     </Text>
                   </View>
                   <TouchableOpacity onPress={() => setSelectedLocation(null)}>
@@ -343,10 +378,20 @@ export default function MapScreen() {
         </>
       ) : (
         /* List View */
-        <ScrollView showsVerticalScrollIndicator={false} style={styles.listContainer}>
-          {locations.map((location) => {
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          style={styles.listContainer}
+          refreshControl={
+            <RefreshControl refreshing={canopyLoading} onRefresh={refreshCanopyMap} />
+          }
+        >
+          {mapPins.map((location) => {
             const locationTasks = getTasksForLocation(location.id);
             const status = getLocationStatus(location.id);
+            const address =
+              'address' in location && location.address
+                ? String(location.address)
+                : `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`;
 
             return (
               <Card
@@ -362,7 +407,7 @@ export default function MapScreen() {
                   <View style={styles.listInfo}>
                     <Text style={[styles.listName, { color: colors.text }]}>{location.name}</Text>
                     <Text style={[styles.listAddress, { color: colors.textSecondary }]}>
-                      {location.address}
+                      {address}
                     </Text>
                   </View>
                   <IconSymbol name="chevron.right" size={20} color={colors.textMuted} />
@@ -411,7 +456,7 @@ export default function MapScreen() {
           style={styles.quickLocations}
           contentContainerStyle={styles.quickLocationsContent}
         >
-          {locations.map((location) => {
+          {mapPins.map((location) => {
             const status = getLocationStatus(location.id);
             const taskCount = getTasksForLocation(location.id).length;
 

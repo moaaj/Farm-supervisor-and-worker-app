@@ -30,7 +30,7 @@ function RootLayoutNav() {
     }
 
     if (isAuthenticated && isPublicRoute) {
-      router.replace('/(tabs)');
+      router.replace('/');
     }
   }, [isAuthenticated, isLoading, router, segments]);
 

@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { io } from "socket.io-client";
 import { SOCKET_URL } from "@/config/api";
 import { useAuth } from "@/contexts/AuthContext";
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +23,6 @@ import {
   Modal,
   Platform,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,

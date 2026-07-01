@@ -1,0 +1,109 @@
+const {
+  resolveCanopyAuthorization,
+  invalidateCanopyToken,
+} = require("./canopynetAuth");
+
+const CANOPY_BASE_URL =
+  process.env.CANOPYNET_BASE_URL || "https://testcanopynet.bijokdev.com";
+
+async function parseResponseBody(response) {
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    return response.json();
+  }
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+function extractErrorMessage(payload, status) {
+  if (payload == null) return `CanopyNet request failed with status ${status}`;
+  if (typeof payload === "string" && payload.trim()) return payload.trim();
+  if (typeof payload.message === "string" && payload.message.trim()) {
+    return payload.message.trim();
+  }
+  if (typeof payload.error === "string" && payload.error.trim()) {
+    return payload.error.trim();
+  }
+  return "CanopyNet request failed";
+}
+
+/**
+ * Core HTTP client for the external CanopyNet API.
+ * @param {string} method
+ * @param {string} path
+ * @param {import('express').Request} incomingReq
+ * @param {unknown} [body]
+ * @param {{ isRetry?: boolean }} [options]
+ */
+async function canopyRequest(method, path, incomingReq, body, options = {}) {
+  const url = `${CANOPY_BASE_URL}${path}`;
+  const headers = {
+    "Content-Type": "application/json",
+  };
+
+  const authorization = await resolveCanopyAuthorization(incomingReq);
+  if (authorization) {
+    headers.Authorization = authorization;
+  }
+
+  const fetchOptions = {
+    method,
+    headers,
+  };
+
+  if (body !== undefined) {
+    fetchOptions.body = JSON.stringify(body);
+  }
+
+  let response;
+  try {
+    response = await fetch(url, fetchOptions);
+  } catch {
+    throw { status: 502, message: "CanopyNet unreachable" };
+  }
+
+  const payload = await parseResponseBody(response);
+
+  if (response.status === 401 && !options.isRetry) {
+    invalidateCanopyToken();
+    return canopyRequest(method, path, incomingReq, body, { isRetry: true });
+  }
+
+  if (!response.ok) {
+    throw {
+      status: response.status,
+      message: extractErrorMessage(payload, response.status),
+    };
+  }
+
+  return payload;
+}
+
+async function canopyGet(path, req) {
+  return canopyRequest("GET", path, req);
+}
+
+async function canopyPost(path, body, req) {
+  return canopyRequest("POST", path, req, body);
+}
+
+async function canopyPut(path, body, req) {
+  return canopyRequest("PUT", path, req, body);
+}
+
+async function canopyDelete(path, req) {
+  return canopyRequest("DELETE", path, req);
+}
+
+module.exports = {
+  canopyRequest,
+  canopyGet,
+  canopyPost,
+  canopyPut,
+  canopyDelete,
+};

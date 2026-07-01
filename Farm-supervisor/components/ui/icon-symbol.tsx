@@ -90,6 +90,10 @@ const MAPPING = {
   'cpu': 'memory',
   'sparkles': 'auto-awesome',
   'wand.and.stars': 'auto-fix-high',
+
+  // CanopyNet / IoT
+  'antenna.radiowaves.left.and.right': 'sensors',
+  'sensors': 'sensors',
 } as any;
 
 /**

@@ -20,10 +20,10 @@ import {
   FlatList,
   Platform,
   RefreshControl,
-  SafeAreaView,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function TasksScreen() {
   const router = useRouter();

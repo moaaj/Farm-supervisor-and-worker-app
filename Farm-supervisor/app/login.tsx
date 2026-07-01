@@ -42,7 +42,7 @@ export default function LoginScreen() {
 
     if (result.success) {
       // Only navigate after successful login
-      router.replace('/(tabs)');
+      router.replace('/');
     } else {
       // Keep user on login and show an inline error message
       const message = result.message || 'Invalid username or password';
