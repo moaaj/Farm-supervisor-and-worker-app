@@ -5,6 +5,7 @@ import {
   canopyDataCount,
   canopyPreview,
   parseCanopyWeather,
+  validateCanopyPayload,
   type CanopySectionResult,
   type CanopyWeatherSummary,
 } from '@/utils/canopyNetHelpers';
@@ -20,11 +21,9 @@ const ENDPOINTS: EndpointDef[] = [
   { key: 'weather', label: 'Weather Station', group: 'Weather', fetch: () => canopyNetAPI.getWeather() },
   { key: 'weatherLogs', label: 'Weather Logs', group: 'Weather', fetch: () => canopyNetAPI.getWeatherLogs() },
   { key: 'analytics', label: 'Analytics Dashboard', group: 'IoT', fetch: () => canopyNetAPI.getAnalyticsDashboard() },
-  { key: 'devices', label: 'Devices', group: 'IoT', fetch: () => canopyNetAPI.getDevices() },
   { key: 'voltage', label: 'Voltage', group: 'IoT', fetch: () => canopyNetAPI.getVoltage() },
   { key: 'voltageLogs', label: 'Voltage Status Logs', group: 'IoT', fetch: () => canopyNetAPI.getVoltageStatusLogs() },
   { key: 'meshNodes', label: 'Mesh Nodes', group: 'IoT', fetch: () => canopyNetAPI.getMeshNodes() },
-  { key: 'loraData', label: 'LoRa Data', group: 'IoT', fetch: () => canopyNetAPI.getLoraData() },
   { key: 'gps', label: 'GPS Trackers', group: 'Assets', fetch: () => canopyNetAPI.getGps() },
   { key: 'assets', label: 'Assets', group: 'Assets', fetch: () => canopyNetAPI.getAssets() },
   { key: 'unassignedAssets', label: 'Unassigned Assets', group: 'Assets', fetch: () => canopyNetAPI.getUnassignedAssets() },
@@ -32,24 +31,21 @@ const ENDPOINTS: EndpointDef[] = [
   { key: 'dailyAttendance', label: 'Daily Attendance', group: 'Workforce', fetch: () => canopyNetAPI.getDailyAttendance() },
   { key: 'tasks', label: 'Tasks', group: 'Operations', fetch: () => canopyNetAPI.getTasks() },
   { key: 'workDivisions', label: 'Work Divisions', group: 'Operations', fetch: () => canopyNetAPI.getWorkDivisions() },
-  { key: 'blockWorkers', label: 'Block Workers', group: 'Operations', fetch: () => canopyNetAPI.getBlockWorkers() },
   { key: 'phases', label: 'Phases', group: 'Location', fetch: () => canopyNetAPI.getPhases() },
   { key: 'blocks', label: 'Blocks', group: 'Location', fetch: () => canopyNetAPI.getBlocks() },
   { key: 'trees', label: 'Trees', group: 'Location', fetch: () => canopyNetAPI.getTrees() },
-  { key: 'logs', label: 'Location Logs', group: 'Location', fetch: () => canopyNetAPI.getLogs() },
   { key: 'ugvOps', label: 'UGV Operations', group: 'UGV', fetch: () => canopyNetAPI.getUgvOperations() },
-  { key: 'ugv', label: 'UGV Fleet', group: 'UGV', fetch: () => canopyNetAPI.getUgv() },
-  { key: 'ugvPaths', label: 'UGV Paths', group: 'UGV', fetch: () => canopyNetAPI.getUgvPaths() },
 ];
 
 function classifyError(message: string): CanopySectionResult['status'] {
-  if (/401|unauthorized|auth/i.test(message)) return 'auth_required';
+  if (/401|403|unauthorized|forbidden|auth|token|denied/i.test(message)) return 'auth_required';
   return 'error';
 }
 
 async function fetchSection(def: EndpointDef): Promise<CanopySectionResult> {
   try {
     const data = await def.fetch();
+    validateCanopyPayload(data);
     return {
       key: def.key,
       label: def.label,

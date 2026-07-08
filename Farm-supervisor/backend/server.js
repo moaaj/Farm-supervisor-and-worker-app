@@ -62,7 +62,14 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "10mb" })); // Allow large base64 profile images
+// Disable ETag so mobile clients never get 304 responses with empty bodies.
+app.disable("etag");
 app.use("/api", apiRateLimit);
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.set("Pragma", "no-cache");
+  next();
+});
 app.use(requestContext);
 app.use(requestTimeout());
 app.use(requestLogger);

@@ -278,7 +278,13 @@ export default function WorkersScreen() {
     loadWorkers();
   }, [loadWorkers]);
 
-  const filteredWorkers = workers.filter((worker) => {
+  // Dedupe by id so a duplicate (e.g. create + socket race) can't produce
+  // two list rows with the same key.
+  const uniqueWorkers = Array.from(
+    new Map(workers.map((w) => [Number(w.id), w])).values(),
+  );
+
+  const filteredWorkers = uniqueWorkers.filter((worker) => {
     const q = searchQuery.toLowerCase();
     const name = safeText(worker.name).toLowerCase();
     const position = safeText(worker.position).toLowerCase();
@@ -389,7 +395,12 @@ export default function WorkersScreen() {
 
       const response = await createWorker(payload);
       if (response.success && response.data) {
-        setWorkers((prev) => [...prev, response.data!]);
+        const created = response.data;
+        setWorkers((prev) =>
+          prev.some((w) => Number(w.id) === Number(created.id))
+            ? prev.map((w) => (Number(w.id) === Number(created.id) ? created : w))
+            : [...prev, created],
+        );
         setShowCreateModal(false);
         resetForm();
         showAlert("Success", "Worker added successfully!");

@@ -2,11 +2,17 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, LogBox, StyleSheet, View } from 'react-native';
 import 'react-native-reanimated';
 
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+
+// Emitted by expo-router / React Navigation 7 internals during tab
+// registration — not triggered by app code, so silence the noise.
+LogBox.ignoreLogs([
+  "Passing an object as the argument to 'navigate' is deprecated.",
+]);
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -30,7 +36,7 @@ function RootLayoutNav() {
     }
 
     if (isAuthenticated && isPublicRoute) {
-      router.replace('/');
+      router.replace('/(tabs)');
     }
   }, [isAuthenticated, isLoading, router, segments]);
 

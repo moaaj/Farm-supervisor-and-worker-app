@@ -3,12 +3,19 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { LogBox } from 'react-native';
 import 'react-native-reanimated';
 
 import { Colors } from '@/constants/theme';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { UserProvider } from '@/hooks/UserContext';
+
+// Emitted by expo-router / React Navigation 7 internals during tab
+// registration — not triggered by app code, so silence the noise.
+LogBox.ignoreLogs([
+  "Passing an object as the argument to 'navigate' is deprecated.",
+]);
 
 // Keep the splash screen visible while the app loads
 SplashScreen.preventAutoHideAsync();

@@ -1,5 +1,6 @@
 import { Avatar } from "@/components/ui/Avatar";
 import { Card } from "@/components/ui/Card";
+import { CanopyNetLoginCard } from "@/components/canopynet/CanopyNetLoginCard";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
@@ -10,6 +11,7 @@ import {
   Spacing,
 } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCanopyNetAuth } from "@/hooks/useCanopyNetAuth";
 import { useRealtimeTasks } from "@/hooks/useRealtimeTasks";
 import {
   canopyClockIn,
@@ -95,6 +97,7 @@ export default function DashboardScreen() {
     loading: canopyLoading,
     refresh: refreshCanopy,
   } = useCanopyNetDashboard();
+  const canopyAuth = useCanopyNetAuth();
   const [attendanceBusy, setAttendanceBusy] = useState(false);
 
   // Calculate weekly progress and today's stats from backend tasks
@@ -837,6 +840,8 @@ export default function DashboardScreen() {
             </>
           )}
         </Card>
+
+        <CanopyNetLoginCard auth={canopyAuth} onAuthChange={refreshCanopy} />
 
         {/* --- ACTIVE TASKS SECTION --- */}
         <View style={styles.sectionHeader}>

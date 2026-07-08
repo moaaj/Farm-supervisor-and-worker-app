@@ -1,3 +1,14 @@
+export function isCanopyHtmlPayload(data: unknown): boolean {
+  if (typeof data !== 'string') return false;
+  return /^\s*<!DOCTYPE html|^\s*<html/i.test(data.trim());
+}
+
+export function validateCanopyPayload(data: unknown): void {
+  if (isCanopyHtmlPayload(data)) {
+    throw new Error('CanopyNet route not found');
+  }
+}
+
 /** Normalize CanopyNet list/object responses to array length for UI badges. */
 export function canopyDataCount(data: unknown): number {
   if (data == null) return 0;

@@ -20,8 +20,18 @@ async function parseResponseBody(response) {
   }
 }
 
+function isHtmlPayload(payload) {
+  return (
+    typeof payload === "string" &&
+    /^\s*<!DOCTYPE html|^\s*<html/i.test(payload.trim())
+  );
+}
+
 function extractErrorMessage(payload, status) {
   if (payload == null) return `CanopyNet request failed with status ${status}`;
+  if (isHtmlPayload(payload)) {
+    return `CanopyNet route not found (${status})`;
+  }
   if (typeof payload === "string" && payload.trim()) return payload.trim();
   if (typeof payload.message === "string" && payload.message.trim()) {
     return payload.message.trim();
@@ -68,6 +78,13 @@ async function canopyRequest(method, path, incomingReq, body, options = {}) {
   }
 
   const payload = await parseResponseBody(response);
+
+  if (isHtmlPayload(payload)) {
+    throw {
+      status: response.status === 200 ? 404 : response.status,
+      message: "CanopyNet route not found",
+    };
+  }
 
   if (response.status === 401 && !options.isRetry) {
     invalidateCanopyToken();

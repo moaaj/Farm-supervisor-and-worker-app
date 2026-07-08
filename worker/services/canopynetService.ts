@@ -3,6 +3,13 @@
  */
 
 import { apiRequest } from '@/services/http/apiClient';
+import {
+  extractCanopyToken,
+  getCanopyTokenSync,
+  hydrateCanopyAuth,
+  setCanopyAuth,
+  type CanopyUser,
+} from '@/services/canopynetAuth';
 
 const PREFIX = '/canopynet';
 
@@ -14,13 +21,21 @@ export async function canopyNetRequest<T>(
     auth?: boolean;
   } = {},
 ): Promise<T> {
+  await hydrateCanopyAuth();
   const normalized = path.startsWith('/') ? path : `/${path}`;
   const useAuth = options.auth ?? true;
+  const clientToken = getCanopyTokenSync();
+  let headers: Record<string, string> | undefined;
+  if (clientToken) {
+    headers = { 'X-CanopyNet-Token': clientToken };
+  } else if (useAuth) {
+    headers = { 'X-CanopyNet-Auth': '1' };
+  }
   return apiRequest<T>(`${PREFIX}${normalized}`, {
     method: options.method || 'GET',
     body: options.body,
     auth: false,
-    headers: useAuth ? { 'X-CanopyNet-Auth': '1' } : undefined,
+    headers,
   });
 }
 
@@ -33,6 +48,30 @@ export const canopyNetAPI = {
     canopyNetRequest('/auth/login', { method: 'POST', body, auth: false }),
   workerLogin: (body: Record<string, unknown>) =>
     canopyNetRequest('/auth/worker/login', { method: 'POST', body, auth: false }),
+
+  /**
+   * Sign into CanopyNet with the user's own credentials and persist the JWT
+   * for all subsequent CanopyNet requests.
+   */
+  signIn: async (
+    username: string,
+    password: string,
+  ): Promise<{ success: boolean; user?: CanopyUser | null; message?: string }> => {
+    const res = await canopyNetRequest<Record<string, unknown>>('/auth/login', {
+      method: 'POST',
+      body: { username, password },
+      auth: false,
+    });
+    const token = extractCanopyToken(res);
+    if (!token) {
+      const message =
+        (typeof res?.message === 'string' && res.message) || 'CanopyNet login failed';
+      return { success: false, message };
+    }
+    const user = (res?.user as CanopyUser | undefined) ?? null;
+    await setCanopyAuth(token, user);
+    return { success: true, user };
+  },
 
   getAssets: () => canopyNetRequest('/assets'),
   getUnassignedAssets: () => canopyNetRequest('/assets/unassigned'),

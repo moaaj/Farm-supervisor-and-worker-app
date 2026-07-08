@@ -1,6 +1,8 @@
+import { CanopyNetLoginCard } from '@/components/canopynet/CanopyNetLoginCard';
 import { CanopyNetSectionCard } from '@/components/canopynet/CanopyNetSectionCard';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useCanopyNetData } from '@/hooks/useCanopyNetData';
+import { useCanopyNetAuth } from '@/hooks/useCanopyNetAuth';
 import { useResponsiveWindow } from '@/hooks/use-responsive-window';
 import React from 'react';
 import {
@@ -16,8 +18,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 export default function CanopyNetScreen() {
   const responsive = useResponsiveWindow();
   const hPad = responsive.horizontalPadding;
-  const { sections, groups, weather, authStatus, loading, refreshing, lastLoadedAt, refresh } =
+  const { sections, groups, weather, loading, refreshing, lastLoadedAt, refresh } =
     useCanopyNetData();
+  const auth = useCanopyNetAuth();
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -44,22 +47,7 @@ export default function CanopyNetScreen() {
           </View>
         </View>
 
-        {authStatus && !authStatus.authenticated ? (
-          <View style={styles.authBanner}>
-            <Text style={styles.authBannerTitle}>
-              {authStatus.configured
-                ? 'CanopyNet credentials rejected'
-                : 'CanopyNet credentials not configured'}
-            </Text>
-            <Text style={styles.authBannerText}>
-              {authStatus.configured
-                ? authStatus.loginError
-                  ? `Server message: ${authStatus.loginError}. Update CANOPYNET_USERNAME and CANOPYNET_PASSWORD in backend/.env with valid CanopyNet account details, restart the backend, then pull to refresh. Weather and devices still work without login.`
-                  : 'Check CANOPYNET_USERNAME and CANOPYNET_PASSWORD in backend/.env, restart the backend, then pull to refresh.'
-                : 'Add CANOPYNET_USERNAME and CANOPYNET_PASSWORD to Farm-supervisor/backend/.env, restart the backend, then pull to refresh.'}
-            </Text>
-          </View>
-        ) : null}
+        <CanopyNetLoginCard auth={auth} onAuthChange={refresh} />
 
         {weather && (
           <View style={styles.weatherCard}>

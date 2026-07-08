@@ -71,6 +71,39 @@ async function proxyToCanopy(req, res) {
   }
 }
 
+/**
+ * CanopyNet has no flat /blocks endpoint — blocks are nested under
+ * /api/phases/{id}/blocks. Aggregate them so the apps get one list.
+ */
+async function getAllBlocks(req, res) {
+  try {
+    const phases = await canopyGet("/api/phases", req);
+    const phaseList = Array.isArray(phases) ? phases : [];
+    const results = await Promise.all(
+      phaseList.map(async (phase) => {
+        try {
+          const blocks = await canopyGet(`/api/phases/${phase.id}/blocks`, req);
+          return (Array.isArray(blocks) ? blocks : []).map((block) => ({
+            ...block,
+            phaseId: phase.id,
+            phaseName: phase.name,
+          }));
+        } catch {
+          return [];
+        }
+      }),
+    );
+    res.json(results.flat());
+  } catch (error) {
+    const status = Number(error?.status) || 502;
+    res.status(status).json({
+      success: false,
+      error: error?.message || "CanopyNet request failed",
+      source: "canopynet",
+    });
+  }
+}
+
 async function getCatalog(_req, res) {
   const authStatus = await getAuthStatus();
   res.json({
@@ -90,5 +123,6 @@ async function getCatalog(_req, res) {
 
 module.exports = {
   getCatalog,
+  getAllBlocks,
   proxyToCanopy,
 };

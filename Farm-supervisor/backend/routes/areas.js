@@ -34,7 +34,18 @@ router.get("/", async (req, res) => {
       pool.query(countQuery, params),
     ]);
     const payload = {
-      data: result.rows,
+      data: result.rows.map((row) => ({
+        id: row.id,
+        phaseName: row.name,
+        phaseNumber: String(row.id),
+        expectedBlocks: 0,
+        actualBlocks: 0,
+        status: row.status || "Active",
+        establishedDate: row.created_at
+          ? new Date(row.created_at).toISOString().slice(0, 10)
+          : "",
+        description: row.description || "",
+      })),
       ...buildPaginationMeta({ page, limit, total: countResult.rows[0]?.total || 0 }),
     };
     await cache.set(cacheKey, payload, 60);

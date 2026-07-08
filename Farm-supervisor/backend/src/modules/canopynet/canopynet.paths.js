@@ -150,20 +150,10 @@ const CANOPYNET_ENDPOINT_GROUPS = [
 ];
 
 /**
- * CanopyNet routes that live at the root (no /api prefix on upstream).
- * Verified against https://testcanopynet.bijokdev.com
+ * CanopyNet routes without /api prefix on upstream (rare).
+ * Most endpoints use /api/* — wrong prefix returns HTML error pages.
  */
-const PATHS_WITHOUT_API_PREFIX = [
-  "devices",
-  "blocks",
-  "trees",
-  "logs",
-  "ugv",
-  "ugvpaths",
-  "ugv-operations",
-  "lora/data",
-  "lora/click",
-];
+const PATHS_WITHOUT_API_PREFIX = [];
 
 /** Proxy path suffix → upstream CanopyNet path suffix (before /api prefix logic). */
 const CANOPY_PATH_ALIASES = {

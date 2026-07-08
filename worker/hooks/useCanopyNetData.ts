@@ -19,7 +19,7 @@ type EndpointDef = {
 const WORKER_ENDPOINTS: EndpointDef[] = [
   { key: 'weather', label: 'Weather', group: 'Field', fetch: () => canopyNetAPI.getWeather() },
   { key: 'analytics', label: 'Analytics', group: 'Field', fetch: () => canopyNetAPI.getAnalyticsDashboard() },
-  { key: 'devices', label: 'Devices', group: 'Field', fetch: () => canopyNetAPI.getDevices() },
+  { key: 'meshNodes', label: 'Mesh Nodes', group: 'Field', fetch: () => canopyNetAPI.getMeshNodes() },
   { key: 'tasks', label: 'CanopyNet Tasks', group: 'Work', fetch: () => canopyNetAPI.getTasks() },
   { key: 'blocks', label: 'Blocks', group: 'Location', fetch: () => canopyNetAPI.getBlocks() },
   { key: 'trees', label: 'Trees', group: 'Location', fetch: () => canopyNetAPI.getTrees() },
@@ -28,7 +28,7 @@ const WORKER_ENDPOINTS: EndpointDef[] = [
 ];
 
 function classifyError(message: string): CanopySectionResult['status'] {
-  if (/401|unauthorized|auth/i.test(message)) return 'auth_required';
+  if (/401|403|unauthorized|forbidden|auth|token|denied/i.test(message)) return 'auth_required';
   return 'error';
 }
 
@@ -107,7 +107,7 @@ export function useCanopyNetMapData() {
     setError(null);
     try {
       const [devicesRes, blocksRes] = await Promise.allSettled([
-        canopyNetAPI.getDevices(),
+        canopyNetAPI.getMeshNodes(),
         canopyNetAPI.getBlocks(),
       ]);
       if (devicesRes.status === 'fulfilled') {

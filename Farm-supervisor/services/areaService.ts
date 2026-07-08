@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
+import { getAuthHeaders, parseApiJson } from '@/services/authenticatedFetch';
 
 const AREAS_API = `${API_BASE_URL}/areas`;
 
@@ -74,13 +75,13 @@ export const fetchAreas = async (params?: {
     if (params?.status) queryParams.append('status', params.status);
 
     const url = queryParams.toString() ? `${AREAS_API}?${queryParams}` : AREAS_API;
-    const response = await fetch(url);
+    const response = await fetch(url, { headers: await getAuthHeaders() });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch areas');
     }
 
-    const result = await response.json();
+    const result = await parseApiJson<ApiResponse<Area[]>>(response);
     const normalized = Array.isArray(result?.data)
       ? result.data.map((area: any) => normalizeArea(area))
       : [];
