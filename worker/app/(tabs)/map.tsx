@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
 import * as Location from 'expo-location';
 import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { router } from 'expo-router';
 import { Colors, Spacing, FontSizes, FontWeights, BorderRadius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -25,6 +26,8 @@ import { tasks, locations } from '@/data/mockData';
 export default function MapScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const colors = Colors[colorScheme];
+  // Height of the floating bottom tab bar, so overlays sit above it.
+  const tabBarHeight = useBottomTabBarHeight();
   const { devices, blocks, loading: canopyLoading, refresh: refreshCanopyMap } = useCanopyNetMapData();
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
@@ -51,18 +54,20 @@ export default function MapScreen() {
   const mapPins = useMemo(() => {
     const canopyRaw = [
       ...devices.map((item, index) => ({
+        // Spread raw item FIRST so its own `id`/`type` can't override the
+        // synthetic unique key below (that caused duplicate map-pin keys).
+        ...(item as Record<string, unknown>),
         id: `cn-device-${index}`,
         name: String((item as Record<string, unknown>).name ?? (item as Record<string, unknown>).device_id ?? `Device ${index + 1}`),
         type: 'device' as const,
         source: 'CanopyNet',
-        ...(item as Record<string, unknown>),
       })),
       ...blocks.map((item, index) => ({
+        ...(item as Record<string, unknown>),
         id: `cn-block-${index}`,
         name: String((item as Record<string, unknown>).name ?? (item as Record<string, unknown>).block_name ?? `Block ${index + 1}`),
         type: 'block' as const,
         source: 'CanopyNet',
-        ...(item as Record<string, unknown>),
       })),
     ];
 
@@ -88,6 +93,61 @@ export default function MapScreen() {
       longitudeDelta: 0.08,
     };
   }, [mapPins]);
+
+  // Fit every pin into view so all nodes are visible at once.
+  const fitAllPins = useCallback(() => {
+    if (mapPins.length === 0) return;
+    if (mapPins.length === 1) {
+      const p = mapPins[0];
+      mapRef.current?.animateToRegion(
+        {
+          latitude: p.latitude,
+          longitude: p.longitude,
+          latitudeDelta: 0.02,
+          longitudeDelta: 0.02,
+        },
+        400,
+      );
+      return;
+    }
+    mapRef.current?.fitToCoordinates(
+      mapPins.map((p) => ({ latitude: p.latitude, longitude: p.longitude })),
+      {
+        edgePadding: { top: 80, right: 80, bottom: 220, left: 80 },
+        animated: true,
+      },
+    );
+  }, [mapPins]);
+
+  // Auto-fit once when the CanopyNet pins first load (they arrive async, after
+  // the map is already rendered), so nodes aren't left off-screen.
+  const didAutoFit = useRef(false);
+  useEffect(() => {
+    if (didAutoFit.current) return;
+    if (canopyLoading) return;
+    if (mapPins.length === 0) return;
+    if (selectedLocation) return;
+    didAutoFit.current = true;
+    // Slight delay so the MapView has committed the markers.
+    const t = setTimeout(fitAllPins, 300);
+    return () => clearTimeout(t);
+  }, [canopyLoading, mapPins, selectedLocation, fitAllPins]);
+
+  // When a node is selected (marker tap or list tap), pan/zoom the map to it
+  // so it's actually visible instead of off-screen.
+  useEffect(() => {
+    if (!selectedLocation) return;
+    const pin = mapPins.find((p) => p.id === selectedLocation);
+    if (!pin) return;
+    const region: Region = {
+      latitude: pin.latitude,
+      longitude: pin.longitude,
+      latitudeDelta: 0.01,
+      longitudeDelta: 0.01,
+    };
+    setCurrentRegion(region);
+    mapRef.current?.animateToRegion(region, 450);
+  }, [selectedLocation, mapPins]);
 
   const focusOnUserLocation = async () => {
     try {
@@ -233,8 +293,12 @@ export default function MapScreen() {
                 style={styles.liveMap}
                 initialRegion={initialRegion}
                 onMapReady={() => {
-                  if (!currentRegion) return;
-                  mapRef.current?.animateToRegion(currentRegion, 350);
+                  if (selectedLocation) return;
+                  if (currentRegion) {
+                    mapRef.current?.animateToRegion(currentRegion, 350);
+                    return;
+                  }
+                  fitAllPins();
                 }}
                 showsUserLocation
                 showsMyLocationButton={false}
@@ -321,7 +385,12 @@ export default function MapScreen() {
 
           {/* Selected Location Details */}
           {selectedLocationData && (
-            <View style={styles.locationDetails}>
+            <View
+              style={[
+                styles.locationDetails,
+                { paddingBottom: tabBarHeight + Spacing.md },
+              ]}
+            >
               <Card variant="elevated" style={styles.locationCard}>
                 <View style={styles.locationHeader}>
                   <View style={[styles.locationIcon, { backgroundColor: colors.primaryLight }]}>
@@ -381,6 +450,7 @@ export default function MapScreen() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           style={styles.listContainer}
+          contentContainerStyle={{ paddingBottom: tabBarHeight + Spacing.lg }}
           refreshControl={
             <RefreshControl refreshing={canopyLoading} onRefresh={refreshCanopyMap} />
           }
@@ -398,7 +468,10 @@ export default function MapScreen() {
                 key={location.id}
                 variant="elevated"
                 style={styles.listCard}
-                onPress={() => setSelectedLocation(location.id)}
+                onPress={() => {
+                  setSelectedLocation(location.id);
+                  setViewMode('map');
+                }}
               >
                 <View style={styles.listCardHeader}>
                   <View style={[styles.listIcon, { backgroundColor: `${getStatusColor(status)}20` }]}>
@@ -453,7 +526,10 @@ export default function MapScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={styles.quickLocations}
+          style={[
+            styles.quickLocations,
+            { bottom: tabBarHeight + Spacing.md },
+          ]}
           contentContainerStyle={styles.quickLocationsContent}
         >
           {mapPins.map((location) => {
