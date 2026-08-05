@@ -47,7 +47,7 @@ export function useSupervisorTasksScreen() {
       createForm.setTaskType('General Work');
       createForm.setTaskSubType('');
       createForm.setRecommendedWorkers(pageWorkers);
-      createForm.setSelectedWorker(worker);
+      createForm.toggleWorker(worker);
       setShowCreateModal(true);
     },
     [createForm],

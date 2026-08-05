@@ -1,99 +1,97 @@
 /**
- * WorkerTrack Theme - Gamified, Vibrant, "Neo-Brutalist" Design
+ * WorkerTrack Theme - CanopyNet green / clean, consistent with the auth screens.
  */
 
 import { Platform } from 'react-native';
 
-// --- GAME PALETTE DEFINITIONS ---
-// We use high-saturation "Candy" colors instead of standard corporate tones.
-
-// Action Colors
-const gamePink = '#FF2E93';    // Main Action / "Play" Button
-const gameCyan = '#00F0FF';    // Secondary / Mana / Info
-const gameYellow = '#FFD300';  // Gold / Currency / Warning
-const gameGreen = '#39FF14';   // Success / XP Gained
-const gameRed = '#FF003C';     // Error / "Game Over"
+// --- CANOPYNET PALETTE ---
+const brandGreen = '#2E7D32';      // Primary action (matches login/signup)
+const brandGreenDark = '#1B5E20';  // Darker green for gradients/emphasis
+const brandGreenLight = '#4CAF50'; // Accent / lighter green
+const navy = '#0F1B2D';            // Dark mode background (matches auth)
+const navyCard = '#16213E';        // Dark mode card
 
 // Backgrounds (Light Mode)
-const lightBg = '#FDFCF0';     // Creamy White (easier on eyes than pure white)
+const lightBg = '#F5F7F5';         // Soft neutral (matches auth screens)
 const lightCard = '#FFFFFF';
-
-// Backgrounds (Dark Mode)
-const darkBg = '#2D1B4E';      // Deep "Console" Purple
-const darkCard = '#432C7A';    // Lighter Purple Tile
-
-// Borders
-const hardBorder = '#000000';  // Pitch black for the "Cartoon Outline" look
 
 export const Colors = {
   light: {
-    text: '#2D1B4E',           // Dark Purple text (softer than black)
-    textSecondary: '#6366F1',  // Bright Indigo for subtitles
-    textMuted: '#94A3B8',
+    text: '#1B2A20',           // Deep green-charcoal
+    textSecondary: brandGreen, // Green subtitles
+    textMuted: '#78909C',
     background: lightBg,
-    backgroundSecondary: '#F3E8FF', // Light lavender
+    backgroundSecondary: '#E8F5E9', // Light green tint
     card: lightCard,
-    
+
     // Brand Colors
-    tint: gamePink,
-    primary: gamePink,
-    primaryLight: '#FFACE4',   // Pastel Pink
-    
+    tint: brandGreen,
+    primary: brandGreen,
+    primaryLight: '#C8E6C9',   // Pastel green
+
     // Feedback Colors
-    success: '#00C851',        // Solid Green (readable on light)
-    successLight: '#CBF6D9',
-    warning: '#FFAB00',        // Deep Orange-Yellow
-    warningLight: '#FFF6D1',
-    error: gameRed,
-    errorLight: '#FFD1D9',
-    info: '#0099CC',
-    infoLight: '#D1F4FF',
-    
+    success: '#2E7D32',
+    successLight: '#C8E6C9',
+    warning: '#F57C00',
+    warningLight: '#FFE0B2',
+    error: '#C62828',
+    errorLight: '#FFCDD2',
+    info: '#0277BD',
+    infoLight: '#B3E5FC',
+
     // UI Elements
-    border: hardBorder,        // Bold borders!
-    borderLight: '#E2E8F0',
-    icon: '#2D1B4E',
-    tabIconDefault: '#C7C7CC',
-    tabIconSelected: gamePink,
-    
-    // Shadows - Hard, non-blurry shadows for that "Pop Art" look
-    shadow: '#000000', 
-    overlay: 'rgba(45, 27, 78, 0.6)', // Purple tint overlay
+    border: '#E0E0E0',
+    borderLight: '#ECEFF1',
+    icon: '#1B2A20',
+    tabIconDefault: '#9FB0A6',
+    tabIconSelected: brandGreen,
+
+    // Shadows
+    shadow: '#000000',
+    overlay: 'rgba(27, 42, 32, 0.55)',
   },
   dark: {
     text: '#FFFFFF',
-    textSecondary: gameCyan,   // Neon Blue text in dark mode
-    textMuted: '#A39AC3',
-    background: darkBg,
-    backgroundSecondary: '#1F1235',
-    card: darkCard,
-    
+    textSecondary: brandGreenLight,
+    textMuted: '#9FB0C3',
+    background: navy,
+    backgroundSecondary: '#0B1524',
+    card: navyCard,
+
     // Brand Colors
-    tint: gameCyan,            // Cyan pops better on dark than Pink
-    primary: gamePink,
-    primaryLight: '#70183F',
-    
+    tint: brandGreenLight,
+    primary: brandGreen,
+    primaryLight: '#1B3A24',
+
     // Feedback Colors
-    success: gameGreen,        // Neon Green
+    success: brandGreenLight,
     successLight: '#08360D',
-    warning: gameYellow,       // Neon Gold
+    warning: '#FFB300',
     warningLight: '#423600',
-    error: gameRed,
+    error: '#FF6B6B',
     errorLight: '#450914',
-    info: gameCyan,
+    info: '#4FC3F7',
     infoLight: '#00363D',
-    
+
     // UI Elements
-    border: '#000000',         // Still black borders in dark mode
-    borderLight: '#5B4B8A',
+    border: '#22405F',
+    borderLight: '#2C4A66',
     icon: '#FFFFFF',
-    tabIconDefault: '#695D85',
-    tabIconSelected: gameCyan,
-    
+    tabIconDefault: '#6B7C90',
+    tabIconSelected: brandGreenLight,
+
     // Shadows
     shadow: '#000000',
     overlay: 'rgba(0, 0, 0, 0.8)',
   },
+};
+
+// Convenience brand tokens for gradients / accents used across screens.
+export const Brand = {
+  green: brandGreen,
+  greenDark: brandGreenDark,
+  greenLight: brandGreenLight,
+  gradient: [brandGreen, brandGreenDark] as const,
 };
 
 export const Spacing = {

@@ -27,10 +27,20 @@ function isHtmlPayload(payload) {
   );
 }
 
+/** Human-readable message for an HTML/error response, based on HTTP status. */
+function htmlErrorMessage(status) {
+  if (status === 502 || status === 503 || status === 504) {
+    return "CanopyNet server unavailable. Please try again later.";
+  }
+  if (status === 404) return "CanopyNet route not found";
+  if (status === 401 || status === 403) return "CanopyNet authorization required";
+  return `CanopyNet request failed (${status})`;
+}
+
 function extractErrorMessage(payload, status) {
   if (payload == null) return `CanopyNet request failed with status ${status}`;
   if (isHtmlPayload(payload)) {
-    return `CanopyNet route not found (${status})`;
+    return htmlErrorMessage(status);
   }
   if (typeof payload === "string" && payload.trim()) return payload.trim();
   if (typeof payload.message === "string" && payload.message.trim()) {
@@ -80,9 +90,10 @@ async function canopyRequest(method, path, incomingReq, body, options = {}) {
   const payload = await parseResponseBody(response);
 
   if (isHtmlPayload(payload)) {
+    const status = response.status === 200 ? 404 : response.status;
     throw {
-      status: response.status === 200 ? 404 : response.status,
-      message: "CanopyNet route not found",
+      status,
+      message: htmlErrorMessage(status),
     };
   }
 

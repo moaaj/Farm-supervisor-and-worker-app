@@ -1,6 +1,8 @@
 import { Avatar } from "@/components/ui/Avatar";
 import { Card } from "@/components/ui/Card";
 import { CanopyNetLoginCard } from "@/components/canopynet/CanopyNetLoginCard";
+import { CANOPYNET_ICON } from "@/constants/canopynetBranding";
+import { StatusBar } from "expo-status-bar";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
@@ -465,6 +467,7 @@ export default function DashboardScreen() {
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.background }]}
     >
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -786,9 +789,12 @@ export default function DashboardScreen() {
         </View>
 
         {/* CanopyNet field data */}
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          CanopyNet Field Data
-        </Text>
+        <View style={styles.canopyTitleRow}>
+          <Image source={CANOPYNET_ICON} style={styles.canopyTitleIcon} resizeMode="contain" />
+          <Text style={[styles.sectionTitle, { color: colors.text, paddingHorizontal: 0 }]}>
+            CanopyNet Field Data
+          </Text>
+        </View>
         <Card variant="elevated" style={styles.canopyCard}>
           {canopyLoading && !canopyWeather ? (
             <Text style={{ color: colors.textSecondary }}>Loading sensors…</Text>
@@ -987,7 +993,7 @@ const styles = StyleSheet.create({
   logoutBtn: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#e94560",
+    backgroundColor: "#C62828",
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
@@ -1059,6 +1065,16 @@ const styles = StyleSheet.create({
   statValue: { fontSize: FontSizes.xxl, fontWeight: FontWeights.bold },
   statLabel: { fontSize: FontSizes.sm },
 
+  canopyTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: Spacing.lg,
+  },
+  canopyTitleIcon: {
+    width: 24,
+    height: 24,
+  },
   canopyCard: {
     marginHorizontal: Spacing.lg,
     marginBottom: Spacing.lg,
@@ -1200,7 +1216,7 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: "#e94560",
+    backgroundColor: "#C62828",
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,

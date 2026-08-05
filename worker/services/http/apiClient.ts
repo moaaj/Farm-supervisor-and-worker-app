@@ -29,10 +29,20 @@ export function setClientToken(token: string | null): void {
 
 async function parseResponse(response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type') ?? '';
-  if (contentType.includes('application/json')) {
-    return response.json();
+  // Read as text first so empty bodies (304 / no content) don't throw
+  // "JSON Parse error: Unexpected end of input".
+  const text = await response.text();
+  if (!text) {
+    return contentType.includes('application/json') ? {} : '';
   }
-  return response.text();
+  if (contentType.includes('application/json')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  return text;
 }
 
 function isDev(): boolean {

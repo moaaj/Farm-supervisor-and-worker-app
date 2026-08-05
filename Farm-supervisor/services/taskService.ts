@@ -1,7 +1,12 @@
 import { API_BASE_URL } from '@/config/api';
-import { getAuthHeaders } from '@/services/authenticatedFetch';
+import { getAuthHeaders, parseApiJson } from '@/services/authenticatedFetch';
 
 const TASKS_API = `${API_BASE_URL}/tasks`;
+
+const NO_CACHE_HEADERS = {
+  'Cache-Control': 'no-cache',
+  Pragma: 'no-cache',
+} as const;
 
 // Types
 export interface Task {
@@ -114,13 +119,13 @@ export const fetchTasks = async (params?: {
     if (params?.offset) queryParams.append('offset', params.offset.toString());
 
     const url = `${TASKS_API}?${queryParams.toString()}`;
-    const response = await fetch(url);
-    
-    if (!response.ok) {
+    const response = await fetch(url, { headers: NO_CACHE_HEADERS });
+
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch tasks');
     }
-    
-    return await response.json();
+
+    return await parseApiJson<ApiResponse<Task[]>>(response);
   } catch (error) {
     console.error('Fetch tasks error:', error);
     return {
@@ -133,13 +138,13 @@ export const fetchTasks = async (params?: {
 // ============ FETCH SINGLE TASK ============
 export const fetchTask = async (id: number): Promise<ApiResponse<Task>> => {
   try {
-    const response = await fetch(`${TASKS_API}/${id}`);
-    
-    if (!response.ok) {
+    const response = await fetch(`${TASKS_API}/${id}`, { headers: NO_CACHE_HEADERS });
+
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch task');
     }
-    
-    return await response.json();
+
+    return await parseApiJson<ApiResponse<Task>>(response);
   } catch (error) {
     console.error('Fetch task error:', error);
     return {

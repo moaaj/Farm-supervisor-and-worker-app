@@ -7,6 +7,8 @@ import {
   type Area,
   type CreateAreaPayload,
 } from '@/services/areaService';
+import { useCanopyNetPhases, type CanopyPhase } from '@/hooks/useCanopyNetPhases';
+import { showAlert } from '@/utils/platformAlert';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -14,6 +16,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   Modal,
   Platform,
   RefreshControl,
@@ -25,6 +28,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CANOPYNET_ICON } from '@/constants/canopynetBranding';
 
 // Status options
 const STATUS_OPTIONS = ['Active', 'Maintenance', 'Development', 'Inactive'];
@@ -73,10 +77,177 @@ export default function AreasScreen() {
     loadAreas();
   }, [loadAreas]);
 
+  // Live CanopyNet phases (same source as the task Phase picker).
+  const {
+    phases: canopyPhases,
+    loading: canopyLoading,
+    error: canopyError,
+    refresh: refreshCanopyPhases,
+    createPhase: createCanopyPhase,
+    updatePhase: updateCanopyPhase,
+    deletePhase: deleteCanopyPhase,
+  } = useCanopyNetPhases();
+
+  // CanopyNet phase form state
+  const [showPhaseModal, setShowPhaseModal] = useState(false);
+  const [editingPhase, setEditingPhase] = useState<CanopyPhase | null>(null);
+  const [phaseSubmitting, setPhaseSubmitting] = useState(false);
+  const [cpName, setCpName] = useState('');
+  const [cpNumber, setCpNumber] = useState('');
+  const [cpArea, setCpArea] = useState('');
+  const [cpLat, setCpLat] = useState('');
+  const [cpLng, setCpLng] = useState('');
+
+  const openCreatePhase = useCallback(() => {
+    setEditingPhase(null);
+    setCpName('');
+    setCpNumber('');
+    setCpArea('');
+    setCpLat('');
+    setCpLng('');
+    setShowPhaseModal(true);
+  }, []);
+
+  const openEditPhase = useCallback((phase: CanopyPhase) => {
+    setEditingPhase(phase);
+    setCpName(phase.name);
+    setCpNumber(phase.phaseNumber != null ? String(phase.phaseNumber) : '');
+    setCpArea(phase.totalArea != null ? String(phase.totalArea) : '');
+    setCpLat(phase.latitude ? String(phase.latitude) : '');
+    setCpLng(phase.longitude ? String(phase.longitude) : '');
+    setShowPhaseModal(true);
+  }, []);
+
+  const submitPhase = useCallback(async () => {
+    if (!cpName.trim()) {
+      showAlert('Missing info', 'Phase name is required.');
+      return;
+    }
+    setPhaseSubmitting(true);
+    const payload = {
+      name: cpName.trim(),
+      phasenumber: cpNumber.trim() ? Number(cpNumber.trim()) : undefined,
+      totalarea: cpArea.trim() ? Number(cpArea.trim()) : undefined,
+      coordinates_lat: cpLat.trim() || undefined,
+      coordinates_lng: cpLng.trim() || undefined,
+    };
+    try {
+      if (editingPhase) {
+        await updateCanopyPhase(editingPhase.id, payload);
+        showAlert('Updated', 'Phase updated on CanopyNet.');
+      } else {
+        await createCanopyPhase(payload);
+        showAlert('Added', 'Phase added to CanopyNet.');
+      }
+      setShowPhaseModal(false);
+    } catch (e) {
+      showAlert('Error', e instanceof Error ? e.message : 'Failed to save phase.');
+    } finally {
+      setPhaseSubmitting(false);
+    }
+  }, [cpName, cpNumber, cpArea, cpLat, cpLng, editingPhase, updateCanopyPhase, createCanopyPhase]);
+
+  const confirmDeletePhase = useCallback(
+    (phase: CanopyPhase) => {
+      const doDelete = async () => {
+        try {
+          await deleteCanopyPhase(phase.id);
+          showAlert('Deleted', `${phase.name} removed from CanopyNet.`);
+        } catch (e) {
+          showAlert('Error', e instanceof Error ? e.message : 'Failed to delete phase.');
+        }
+      };
+      if (Platform.OS === 'web') {
+        if (window.confirm(`Delete phase ${phase.name}?`)) void doDelete();
+      } else {
+        Alert.alert('Delete phase', `Delete ${phase.name}?`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete', style: 'destructive', onPress: () => void doDelete() },
+        ]);
+      }
+    },
+    [deleteCanopyPhase],
+  );
+
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadAreas();
-  }, [loadAreas]);
+    refreshCanopyPhases();
+  }, [loadAreas, refreshCanopyPhases]);
+
+  const renderCanopyPhasesSection = () => (
+    <View style={styles.canopySection}>
+      <View style={styles.canopyHeaderRow}>
+        <View style={styles.canopyTitleRow}>
+          <Image source={CANOPYNET_ICON} style={styles.canopyTitleIcon} resizeMode="contain" />
+          <Text style={styles.canopySectionTitle}>CanopyNet Phases</Text>
+        </View>
+        <View style={styles.canopyHeaderActions}>
+          <View style={styles.canopyLiveBadge}>
+            <Text style={styles.canopyLiveText}>
+              {canopyLoading ? 'Syncing…' : `${canopyPhases.length} live`}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.canopyAddBtn} onPress={openCreatePhase} activeOpacity={0.8}>
+            <IconSymbol name="plus" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+      </View>
+      <Text style={styles.canopySectionSubtitle}>
+        Live phases from CanopyNet — the same list used when assigning a task.
+      </Text>
+
+      {canopyLoading ? (
+        <ActivityIndicator color="#2E7D32" style={{ marginVertical: 12 }} />
+      ) : canopyError ? (
+        <Text style={styles.canopyErrorText}>{canopyError}</Text>
+      ) : canopyPhases.length === 0 ? (
+        <Text style={styles.canopyEmptyText}>No CanopyNet phases found.</Text>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.canopyRow}
+        >
+          {canopyPhases.map((phase) => (
+            <View key={`cp-${phase.id}`} style={styles.canopyCard}>
+              <View style={styles.canopyCardHeader}>
+                <IconSymbol name="map.fill" size={16} color="#1B5E20" />
+                <Text style={styles.canopyBlockBadge}>{phase.blockCount} blocks</Text>
+              </View>
+              <Text style={styles.canopyCardName} numberOfLines={1}>
+                {phase.name}
+              </Text>
+              <Text style={styles.canopyCardMeta} numberOfLines={1}>
+                {phase.phaseNumber != null ? `No. ${phase.phaseNumber}` : 'No number'}
+                {phase.totalArea != null ? ` · ${phase.totalArea} ha` : ''}
+              </Text>
+              <View style={styles.canopyCardActions}>
+                <TouchableOpacity
+                  style={styles.canopyActionBtn}
+                  onPress={() => openEditPhase(phase)}
+                  activeOpacity={0.8}
+                >
+                  <IconSymbol name="pencil" size={14} color="#1B5E20" />
+                  <Text style={styles.canopyActionText}>Edit</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.canopyActionBtn, styles.canopyDeleteBtn]}
+                  onPress={() => confirmDeletePhase(phase)}
+                  activeOpacity={0.8}
+                >
+                  <IconSymbol name="trash.fill" size={14} color="#C62828" />
+                  <Text style={[styles.canopyActionText, { color: '#C62828' }]}>Delete</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+
+      <Text style={styles.canopyDivider}>Farm-managed areas</Text>
+    </View>
+  );
 
   const filteredAreas = (areas || []).filter((area) => {
     const safeArea = area || ({} as Area);
@@ -596,6 +767,7 @@ export default function AreasScreen() {
         keyExtractor={(item) => item.id.toString()}
         contentContainerStyle={styles.listContainer}
         showsVerticalScrollIndicator={false}
+        ListHeaderComponent={renderCanopyPhasesSection}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -627,6 +799,98 @@ export default function AreasScreen() {
 
       {/* Edit Modal */}
       {renderAreaFormModal(true)}
+
+      {/* CanopyNet phase add/edit modal */}
+      <Modal visible={showPhaseModal} animationType="slide" transparent>
+        <View style={styles.canopyModalOverlay}>
+          <View style={styles.canopyModalCard}>
+            <Text style={styles.canopyModalTitle}>
+              {editingPhase ? 'Edit Phase' : 'Add Phase'}
+            </Text>
+            <Text style={styles.canopyModalSubtitle}>Saved to CanopyNet</Text>
+
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={styles.canopyFieldLabel}>Name *</Text>
+              <TextInput
+                style={styles.canopyInput}
+                value={cpName}
+                onChangeText={setCpName}
+                placeholder="e.g. Fasa 2"
+                placeholderTextColor="#999"
+              />
+              <View style={styles.canopyCoordRow}>
+                <View style={styles.canopyCoordCol}>
+                  <Text style={styles.canopyFieldLabel}>Phase number</Text>
+                  <TextInput
+                    style={styles.canopyInput}
+                    value={cpNumber}
+                    onChangeText={setCpNumber}
+                    placeholder="2"
+                    placeholderTextColor="#999"
+                    keyboardType="number-pad"
+                  />
+                </View>
+                <View style={styles.canopyCoordCol}>
+                  <Text style={styles.canopyFieldLabel}>Total area (ha)</Text>
+                  <TextInput
+                    style={styles.canopyInput}
+                    value={cpArea}
+                    onChangeText={setCpArea}
+                    placeholder="250"
+                    placeholderTextColor="#999"
+                    keyboardType="numbers-and-punctuation"
+                  />
+                </View>
+              </View>
+              <View style={styles.canopyCoordRow}>
+                <View style={styles.canopyCoordCol}>
+                  <Text style={styles.canopyFieldLabel}>Latitude</Text>
+                  <TextInput
+                    style={styles.canopyInput}
+                    value={cpLat}
+                    onChangeText={setCpLat}
+                    placeholder="2.7765"
+                    placeholderTextColor="#999"
+                    keyboardType="numbers-and-punctuation"
+                  />
+                </View>
+                <View style={styles.canopyCoordCol}>
+                  <Text style={styles.canopyFieldLabel}>Longitude</Text>
+                  <TextInput
+                    style={styles.canopyInput}
+                    value={cpLng}
+                    onChangeText={setCpLng}
+                    placeholder="102.9206"
+                    placeholderTextColor="#999"
+                    keyboardType="numbers-and-punctuation"
+                  />
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={styles.canopyModalActions}>
+              <TouchableOpacity
+                style={styles.canopyCancelBtn}
+                onPress={() => setShowPhaseModal(false)}
+                disabled={phaseSubmitting}
+              >
+                <Text style={styles.canopyCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.canopySaveBtn, phaseSubmitting && { opacity: 0.6 }]}
+                onPress={submitPhase}
+                disabled={phaseSubmitting}
+              >
+                {phaseSubmitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.canopySaveText}>{editingPhase ? 'Update' : 'Add'}</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -636,6 +900,136 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8FAFE',
   },
+  canopySection: { marginBottom: 8 },
+  canopyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  canopyTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  canopyTitleIcon: { width: 26, height: 26 },
+  canopyHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  canopySectionTitle: { fontSize: 17, fontWeight: '800', color: '#1B5E20' },
+  canopyLiveBadge: {
+    backgroundColor: '#2E7D32',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  canopyLiveText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  canopyAddBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#2E7D32',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  canopySectionSubtitle: {
+    fontSize: 12,
+    color: '#616161',
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  canopyErrorText: { fontSize: 13, color: '#C62828', marginVertical: 8 },
+  canopyEmptyText: { fontSize: 13, color: '#757575', marginVertical: 8 },
+  canopyRow: { gap: 10, paddingBottom: 4 },
+  canopyCard: {
+    width: 160,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+  },
+  canopyCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  canopyBlockBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#2E7D32',
+    backgroundColor: '#E8F5E9',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    overflow: 'hidden',
+  },
+  canopyCardName: { fontSize: 14, fontWeight: '700', color: '#1B5E20' },
+  canopyCardMeta: { fontSize: 11, color: '#616161', marginTop: 2 },
+  canopyCardActions: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  canopyActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#F1F8E9',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  canopyDeleteBtn: { backgroundColor: '#FFEBEE' },
+  canopyActionText: { fontSize: 11, fontWeight: '700', color: '#1B5E20' },
+  canopyDivider: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#37474F',
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  canopyModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  canopyModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    maxHeight: '85%',
+  },
+  canopyModalTitle: { fontSize: 18, fontWeight: '800', color: '#1B5E20' },
+  canopyModalSubtitle: { fontSize: 12, color: '#757575', marginBottom: 12 },
+  canopyFieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#333',
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  canopyInput: {
+    backgroundColor: '#F5F5F5',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: '#212121',
+  },
+  canopyCoordRow: { flexDirection: 'row', gap: 12 },
+  canopyCoordCol: { flex: 1 },
+  canopyModalActions: { flexDirection: 'row', gap: 12, marginTop: 18 },
+  canopyCancelBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    alignItems: 'center',
+  },
+  canopyCancelText: { fontSize: 15, fontWeight: '700', color: '#666' },
+  canopySaveBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 10,
+    backgroundColor: '#2E7D32',
+    alignItems: 'center',
+  },
+  canopySaveText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',

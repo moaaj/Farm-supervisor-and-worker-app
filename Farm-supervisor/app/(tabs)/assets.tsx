@@ -7,6 +7,8 @@ import {
   type Asset,
   type CreateAssetPayload,
 } from '@/services/assetService';
+import { useCanopyNetAssets, type CanopyAsset } from '@/hooks/useCanopyNetAssets';
+import { showAlert } from '@/utils/platformAlert';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -14,6 +16,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   Modal,
   Platform,
   RefreshControl,
@@ -25,6 +28,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CANOPYNET_ICON } from '@/constants/canopynetBranding';
 
 // Asset type options
 const ASSET_TYPE_OPTIONS = [
@@ -63,6 +67,114 @@ export default function AssetsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Live CanopyNet equipment (same source as the task Asset/Equipment picker).
+  const {
+    assets: canopyAssets,
+    loading: canopyLoading,
+    error: canopyError,
+    refresh: refreshCanopyAssets,
+    createAsset: createCanopyAsset,
+    updateAsset: updateCanopyAsset,
+    deleteAsset: deleteCanopyAsset,
+  } = useCanopyNetAssets();
+
+  // CanopyNet asset form state
+  const [showCanopyModal, setShowCanopyModal] = useState(false);
+  const [editingCanopyAsset, setEditingCanopyAsset] = useState<CanopyAsset | null>(null);
+  const [canopySubmitting, setCanopySubmitting] = useState(false);
+  const [cnName, setCnName] = useState('');
+  const [cnType, setCnType] = useState('');
+  const [cnCategory, setCnCategory] = useState('');
+  const [cnStatus, setCnStatus] = useState('Operational');
+  const [cnModel, setCnModel] = useState('');
+  const [cnLat, setCnLat] = useState('');
+  const [cnLng, setCnLng] = useState('');
+
+  const openCreateCanopy = useCallback(() => {
+    setEditingCanopyAsset(null);
+    setCnName('');
+    setCnType('');
+    setCnCategory('');
+    setCnStatus('Operational');
+    setCnModel('');
+    setCnLat('');
+    setCnLng('');
+    setShowCanopyModal(true);
+  }, []);
+
+  const openEditCanopy = useCallback((asset: CanopyAsset) => {
+    setEditingCanopyAsset(asset);
+    setCnName(asset.name);
+    setCnType(asset.type || '');
+    setCnCategory(asset.category || '');
+    setCnStatus(asset.status || 'Operational');
+    setCnModel(asset.model || '');
+    setCnLat(asset.latitude ? String(asset.latitude) : '');
+    setCnLng(asset.longitude ? String(asset.longitude) : '');
+    setShowCanopyModal(true);
+  }, []);
+
+  const submitCanopyAsset = useCallback(async () => {
+    if (!cnName.trim()) {
+      showAlert('Missing info', 'Equipment name is required.');
+      return;
+    }
+    if (!cnType.trim()) {
+      showAlert('Missing info', 'Type is required.');
+      return;
+    }
+    if (!cnLat.trim() || !cnLng.trim()) {
+      showAlert('Missing info', 'Latitude and longitude are required by CanopyNet.');
+      return;
+    }
+    setCanopySubmitting(true);
+    const payload = {
+      name: cnName.trim(),
+      type: cnType.trim(),
+      category: cnCategory.trim() || undefined,
+      status: cnStatus.trim() || undefined,
+      model: cnModel.trim() || undefined,
+      latitude: cnLat.trim(),
+      longitude: cnLng.trim(),
+    };
+    try {
+      if (editingCanopyAsset) {
+        await updateCanopyAsset(editingCanopyAsset.id, payload);
+        showAlert('Updated', 'Equipment updated on CanopyNet.');
+      } else {
+        await createCanopyAsset(payload);
+        showAlert('Added', 'Equipment added to CanopyNet.');
+      }
+      setShowCanopyModal(false);
+    } catch (e) {
+      showAlert('Error', e instanceof Error ? e.message : 'Failed to save equipment.');
+    } finally {
+      setCanopySubmitting(false);
+    }
+  }, [cnName, cnType, cnCategory, cnStatus, cnModel, cnLat, cnLng, editingCanopyAsset, updateCanopyAsset, createCanopyAsset]);
+
+  const confirmDeleteCanopy = useCallback(
+    (asset: CanopyAsset) => {
+      const doDelete = async () => {
+        try {
+          await deleteCanopyAsset(asset.id);
+          showAlert('Deleted', `${asset.name} removed from CanopyNet.`);
+        } catch (e) {
+          showAlert('Error', e instanceof Error ? e.message : 'Failed to delete equipment.');
+        }
+      };
+      if (Platform.OS === 'web') {
+        if (window.confirm(`Delete ${asset.name}?`)) void doDelete();
+      } else {
+        Alert.alert('Delete equipment', `Delete ${asset.name}?`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete', style: 'destructive', onPress: () => void doDelete() },
+        ]);
+      }
+    },
+    [deleteCanopyAsset],
+  );
 
   // UI states
   const [searchQuery, setSearchQuery] = useState('');
@@ -110,7 +222,112 @@ export default function AssetsScreen() {
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadAssets();
-  }, [loadAssets]);
+    refreshCanopyAssets();
+  }, [loadAssets, refreshCanopyAssets]);
+
+  const canopyStatusColor = (status: string) => {
+    const s = status.toLowerCase();
+    if (s.includes('operational') || s.includes('active')) return '#2E7D32';
+    if (s.includes('maintenance')) return '#F57C00';
+    if (s.includes('offline') || s.includes('out')) return '#C62828';
+    return '#757575';
+  };
+
+  const renderCanopySection = () => (
+    <View style={styles.canopySection}>
+      <View style={styles.canopyHeaderRow}>
+        <View style={styles.canopyTitleRow}>
+          <Image source={CANOPYNET_ICON} style={styles.canopyTitleIcon} resizeMode="contain" />
+          <Text style={styles.canopySectionTitle}>CanopyNet Equipment</Text>
+        </View>
+        <View style={styles.canopyHeaderActions}>
+          <View style={styles.canopyLiveBadge}>
+            <Text style={styles.canopyLiveText}>
+              {canopyLoading ? 'Syncing…' : `${canopyAssets.length} live`}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.canopyAddBtn}
+            onPress={openCreateCanopy}
+            activeOpacity={0.8}
+          >
+            <IconSymbol name="plus" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+      </View>
+      <Text style={styles.canopySectionSubtitle}>
+        Live equipment from CanopyNet — the same list used when assigning a task.
+      </Text>
+
+      {canopyLoading ? (
+        <ActivityIndicator color="#2E7D32" style={{ marginVertical: 12 }} />
+      ) : canopyError ? (
+        <Text style={styles.canopyErrorText}>{canopyError}</Text>
+      ) : canopyAssets.length === 0 ? (
+        <Text style={styles.canopyEmptyText}>No CanopyNet equipment found.</Text>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.canopyRow}
+        >
+          {canopyAssets.map((asset) => (
+            <View key={`cn-${asset.id}`} style={styles.canopyCard}>
+              <View style={styles.canopyCardHeader}>
+                <IconSymbol name="wrench.and.screwdriver.fill" size={16} color="#1B5E20" />
+                <View
+                  style={[
+                    styles.canopyStatusDot,
+                    { backgroundColor: canopyStatusColor(asset.status) },
+                  ]}
+                />
+              </View>
+              <Text style={styles.canopyCardName} numberOfLines={1}>
+                {asset.name}
+              </Text>
+              {asset.type ? (
+                <Text style={styles.canopyCardMeta} numberOfLines={1}>
+                  {asset.type}
+                  {asset.category ? ` · ${asset.category}` : ''}
+                </Text>
+              ) : null}
+              <Text
+                style={[styles.canopyCardStatus, { color: canopyStatusColor(asset.status) }]}
+                numberOfLines={1}
+              >
+                {asset.status}
+              </Text>
+              {asset.assignedWorker ? (
+                <Text style={styles.canopyCardMeta} numberOfLines={1}>
+                  👤 {asset.assignedWorker}
+                </Text>
+              ) : null}
+              <View style={styles.canopyCardActions}>
+                <TouchableOpacity
+                  style={styles.canopyActionBtn}
+                  onPress={() => openEditCanopy(asset)}
+                  activeOpacity={0.8}
+                >
+                  <IconSymbol name="pencil" size={14} color="#1B5E20" />
+                  <Text style={styles.canopyActionText}>Edit</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.canopyActionBtn, styles.canopyDeleteBtn]}
+                  onPress={() => confirmDeleteCanopy(asset)}
+                  activeOpacity={0.8}
+                >
+                  <IconSymbol name="trash.fill" size={14} color="#C62828" />
+                  <Text style={[styles.canopyActionText, { color: '#C62828' }]}>Delete</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+
+      <Text style={styles.canopyDivider}>Farm-managed assets</Text>
+    </View>
+  );
 
   const filteredAssets = assets.filter(asset => {
     const matchesSearch =
@@ -766,6 +983,7 @@ export default function AssetsScreen() {
         keyExtractor={(item) => item.id.toString()}
         contentContainerStyle={styles.listContainer}
         showsVerticalScrollIndicator={false}
+        ListHeaderComponent={renderCanopySection}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -797,6 +1015,122 @@ export default function AssetsScreen() {
 
       {/* Edit Modal */}
       {renderAssetFormModal(true)}
+
+      {/* CanopyNet equipment add/edit modal */}
+      <Modal visible={showCanopyModal} animationType="slide" transparent>
+        <View style={styles.canopyModalOverlay}>
+          <View style={styles.canopyModalCard}>
+            <Text style={styles.canopyModalTitle}>
+              {editingCanopyAsset ? 'Edit Equipment' : 'Add Equipment'}
+            </Text>
+            <Text style={styles.canopyModalSubtitle}>Saved to CanopyNet</Text>
+
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={styles.canopyFieldLabel}>Name *</Text>
+              <TextInput
+                style={styles.canopyInput}
+                value={cnName}
+                onChangeText={setCnName}
+                placeholder="e.g. Grabber G-40"
+                placeholderTextColor="#999"
+              />
+              <Text style={styles.canopyFieldLabel}>Type</Text>
+              <TextInput
+                style={styles.canopyInput}
+                value={cnType}
+                onChangeText={setCnType}
+                placeholder="e.g. Tractors"
+                placeholderTextColor="#999"
+              />
+              <Text style={styles.canopyFieldLabel}>Category</Text>
+              <TextInput
+                style={styles.canopyInput}
+                value={cnCategory}
+                onChangeText={setCnCategory}
+                placeholder="e.g. Vehicle"
+                placeholderTextColor="#999"
+              />
+              <Text style={styles.canopyFieldLabel}>Model</Text>
+              <TextInput
+                style={styles.canopyInput}
+                value={cnModel}
+                onChangeText={setCnModel}
+                placeholder="e.g. axia x"
+                placeholderTextColor="#999"
+              />
+              <View style={styles.canopyCoordRow}>
+                <View style={styles.canopyCoordCol}>
+                  <Text style={styles.canopyFieldLabel}>Latitude *</Text>
+                  <TextInput
+                    style={styles.canopyInput}
+                    value={cnLat}
+                    onChangeText={setCnLat}
+                    placeholder="2.9200"
+                    placeholderTextColor="#999"
+                    keyboardType="numbers-and-punctuation"
+                  />
+                </View>
+                <View style={styles.canopyCoordCol}>
+                  <Text style={styles.canopyFieldLabel}>Longitude *</Text>
+                  <TextInput
+                    style={styles.canopyInput}
+                    value={cnLng}
+                    onChangeText={setCnLng}
+                    placeholder="101.6360"
+                    placeholderTextColor="#999"
+                    keyboardType="numbers-and-punctuation"
+                  />
+                </View>
+              </View>
+              <Text style={styles.canopyFieldLabel}>Status</Text>
+              <View style={styles.canopyStatusRow}>
+                {['Operational', 'Maintenance', 'Offline'].map((s) => (
+                  <TouchableOpacity
+                    key={s}
+                    style={[
+                      styles.canopyStatusChip,
+                      cnStatus === s && styles.canopyStatusChipActive,
+                    ]}
+                    onPress={() => setCnStatus(s)}
+                  >
+                    <Text
+                      style={[
+                        styles.canopyStatusChipText,
+                        cnStatus === s && styles.canopyStatusChipTextActive,
+                      ]}
+                    >
+                      {s}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+
+            <View style={styles.canopyModalActions}>
+              <TouchableOpacity
+                style={styles.canopyCancelBtn}
+                onPress={() => setShowCanopyModal(false)}
+                disabled={canopySubmitting}
+              >
+                <Text style={styles.canopyCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.canopySaveBtn, canopySubmitting && { opacity: 0.6 }]}
+                onPress={submitCanopyAsset}
+                disabled={canopySubmitting}
+              >
+                {canopySubmitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.canopySaveText}>
+                    {editingCanopyAsset ? 'Update' : 'Add'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -805,6 +1139,236 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F8FAFE',
+  },
+  canopySection: {
+    marginBottom: 8,
+  },
+  canopyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  canopyTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  canopyTitleIcon: {
+    width: 26,
+    height: 26,
+  },
+  canopyHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  canopyAddBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#2E7D32',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  canopyCardActions: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+  },
+  canopyActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#F1F8E9',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  canopyDeleteBtn: {
+    backgroundColor: '#FFEBEE',
+  },
+  canopyActionText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1B5E20',
+  },
+  canopyModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  canopyModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    maxHeight: '85%',
+  },
+  canopyModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#1B5E20',
+  },
+  canopyModalSubtitle: {
+    fontSize: 12,
+    color: '#757575',
+    marginBottom: 12,
+  },
+  canopyFieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#333',
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  canopyInput: {
+    backgroundColor: '#F5F5F5',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: '#212121',
+  },
+  canopyCoordRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  canopyCoordCol: {
+    flex: 1,
+  },
+  canopyStatusRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  canopyStatusChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#F0F0F0',
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+  },
+  canopyStatusChipActive: {
+    backgroundColor: '#2E7D32',
+    borderColor: '#2E7D32',
+  },
+  canopyStatusChipText: {
+    fontSize: 13,
+    color: '#333',
+    fontWeight: '600',
+  },
+  canopyStatusChipTextActive: {
+    color: '#FFFFFF',
+  },
+  canopyModalActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 18,
+  },
+  canopyCancelBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    alignItems: 'center',
+  },
+  canopyCancelText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#666',
+  },
+  canopySaveBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 10,
+    backgroundColor: '#2E7D32',
+    alignItems: 'center',
+  },
+  canopySaveText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  canopySectionTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#1B5E20',
+  },
+  canopyLiveBadge: {
+    backgroundColor: '#2E7D32',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  canopyLiveText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  canopySectionSubtitle: {
+    fontSize: 12,
+    color: '#616161',
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  canopyErrorText: {
+    fontSize: 13,
+    color: '#C62828',
+    marginVertical: 8,
+  },
+  canopyEmptyText: {
+    fontSize: 13,
+    color: '#757575',
+    marginVertical: 8,
+  },
+  canopyRow: {
+    gap: 10,
+    paddingBottom: 4,
+  },
+  canopyCard: {
+    width: 150,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+  },
+  canopyCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  canopyStatusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  canopyCardName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1B5E20',
+  },
+  canopyCardMeta: {
+    fontSize: 11,
+    color: '#616161',
+    marginTop: 2,
+  },
+  canopyCardStatus: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  canopyDivider: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#37474F',
+    marginTop: 16,
+    marginBottom: 4,
   },
   loadingContainer: {
     flex: 1,

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
+import { parseApiJson } from '@/services/authenticatedFetch';
 
 const TREES_API = `${API_BASE_URL}/areas/trees`;
 
@@ -60,11 +61,11 @@ export const fetchTrees = async (params?: {
     const url = queryParams.toString() ? `${TREES_API}/all?${queryParams}` : `${TREES_API}/all`;
     const response = await fetch(url);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch trees');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Fetch trees error:', error);
     return {
@@ -79,11 +80,11 @@ export const fetchTree = async (id: number): Promise<ApiResponse<Tree>> => {
   try {
     const response = await fetch(`${TREES_API}/${id}`);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch tree');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Fetch tree error:', error);
     return {
@@ -104,11 +105,11 @@ export const createTree = async (payload: CreateTreePayload): Promise<ApiRespons
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to create tree');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Create tree error:', error);
     return {
@@ -129,11 +130,11 @@ export const updateTree = async (id: number, payload: UpdateTreePayload): Promis
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to update tree');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Update tree error:', error);
     return {
@@ -150,11 +151,11 @@ export const deleteTree = async (id: number): Promise<ApiResponse<void>> => {
       method: 'DELETE',
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to delete tree');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Delete tree error:', error);
     return {

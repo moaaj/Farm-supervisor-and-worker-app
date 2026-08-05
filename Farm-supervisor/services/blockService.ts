@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
+import { parseApiJson } from '@/services/authenticatedFetch';
 
 const BLOCKS_API = `${API_BASE_URL}/areas/blocks`;
 
@@ -66,11 +67,11 @@ export const fetchBlocks = async (params?: {
     const url = queryParams.toString() ? `${BLOCKS_API}/all?${queryParams}` : `${BLOCKS_API}/all`;
     const response = await fetch(url);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch blocks');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Fetch blocks error:', error);
     return {
@@ -85,11 +86,11 @@ export const fetchBlock = async (id: number): Promise<ApiResponse<Block>> => {
   try {
     const response = await fetch(`${BLOCKS_API}/${id}`);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch block');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Fetch block error:', error);
     return {
@@ -110,11 +111,11 @@ export const createBlock = async (payload: CreateBlockPayload): Promise<ApiRespo
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to create block');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Create block error:', error);
     return {
@@ -135,11 +136,11 @@ export const updateBlock = async (id: number, payload: UpdateBlockPayload): Prom
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to update block');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Update block error:', error);
     return {
@@ -156,11 +157,11 @@ export const deleteBlock = async (id: number): Promise<ApiResponse<void>> => {
       method: 'DELETE',
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to delete block');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Delete block error:', error);
     return {

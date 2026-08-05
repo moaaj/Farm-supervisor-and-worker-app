@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
+import { parseApiJson } from '@/services/authenticatedFetch';
 
 const ASSETS_API = `${API_BASE_URL}/assets`;
 
@@ -97,11 +98,11 @@ export const fetchAssets = async (params?: {
     const url = queryParams.toString() ? `${ASSETS_API}?${queryParams}` : ASSETS_API;
     const response = await fetch(url);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch assets');
     }
 
-    const result = await response.json();
+    const result = await parseApiJson(response);
     const normalized = Array.isArray(result?.data)
       ? result.data.map((asset: any) => normalizeAsset(asset))
       : [];
@@ -123,11 +124,11 @@ export const fetchAsset = async (id: number): Promise<ApiResponse<Asset>> => {
   try {
     const response = await fetch(`${ASSETS_API}/${id}`);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch asset');
     }
 
-    const result = await response.json();
+    const result = await parseApiJson(response);
     return {
       ...result,
       data: result?.data ? normalizeAsset(result.data) : undefined,
@@ -152,11 +153,11 @@ export const createAsset = async (payload: CreateAssetPayload): Promise<ApiRespo
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to create asset');
     }
 
-    const result = await response.json();
+    const result = await parseApiJson(response);
     return {
       ...result,
       data: result?.data ? normalizeAsset(result.data) : undefined,
@@ -181,11 +182,11 @@ export const updateAsset = async (id: number, payload: UpdateAssetPayload): Prom
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to update asset');
     }
 
-    const result = await response.json();
+    const result = await parseApiJson(response);
     return {
       ...result,
       data: result?.data ? normalizeAsset(result.data) : undefined,
@@ -206,11 +207,11 @@ export const deleteAsset = async (id: number): Promise<ApiResponse<void>> => {
       method: 'DELETE',
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to delete asset');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Delete asset error:', error);
     return {

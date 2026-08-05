@@ -22,8 +22,14 @@ export async function getAuthHeaders(
   return headers;
 }
 
-/** Parse JSON safely — Android OkHttp may return 304 with an empty body. */
-export async function parseApiJson<T>(response: Response): Promise<T> {
+/**
+ * Parse JSON safely. Devices (Android OkHttp) can return an empty body on a
+ * 304 or a briefly-aborted request, which makes response.json() throw
+ * "JSON Parse error: Unexpected end of input". This returns a safe empty
+ * result instead of throwing in that case.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function parseApiJson<T = any>(response: Response): Promise<T> {
   const text = await response.text();
   if (!text) {
     if (response.ok || response.status === 304) {

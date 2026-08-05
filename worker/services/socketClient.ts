@@ -4,14 +4,17 @@ import { SOCKET_URL as CONFIG_SOCKET_URL } from "@/constants/config";
 export const SOCKET_URL = CONFIG_SOCKET_URL;
 
 export const SOCKET_OPTIONS = {
-  transports: ["websocket"] as string[],
+  // Allow polling fallback so the socket still connects when a direct
+  // websocket upgrade is slow/blocked (common on mobile networks); it
+  // upgrades to websocket automatically once available.
+  transports: ["websocket", "polling"] as string[],
   autoConnect: true,
   reconnection: true,
   reconnectionAttempts: Infinity,
-  reconnectionDelay: 400,
-  reconnectionDelayMax: 3000,
+  reconnectionDelay: 300,
+  reconnectionDelayMax: 2000,
   randomizationFactor: 0.5,
-  timeout: 6000,
+  timeout: 8000,
 } as const;
 
 let sharedSocket: Socket | null = null;

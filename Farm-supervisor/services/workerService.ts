@@ -1,5 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
-import { getAuthHeaders } from '@/services/authenticatedFetch';
+import { getAuthHeaders, parseApiJson } from '@/services/authenticatedFetch';
 
 const WORKERS_API = `${API_BASE_URL}/workers`;
 
@@ -105,11 +105,11 @@ export const fetchWorkers = async (params?: {
     const url = queryParams.toString() ? `${WORKERS_API}?${queryParams}` : WORKERS_API;
     const response = await fetch(url);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch workers');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Fetch workers error:', error);
     return {
@@ -124,11 +124,11 @@ export const fetchWorker = async (id: number): Promise<ApiResponse<Worker>> => {
   try {
     const response = await fetch(`${WORKERS_API}/${id}`);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch worker');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Fetch worker error:', error);
     return {
@@ -147,11 +147,11 @@ export const createWorker = async (payload: CreateWorkerPayload): Promise<ApiRes
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to create worker');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Create worker error:', error);
     return {
@@ -170,11 +170,11 @@ export const updateWorker = async (id: number, payload: UpdateWorkerPayload): Pr
       body: JSON.stringify(payload),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to update worker');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Update worker error:', error);
     return {
@@ -192,11 +192,11 @@ export const deleteWorker = async (id: number): Promise<ApiResponse<void>> => {
       headers: await getAuthHeaders(),
     });
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to delete worker');
     }
 
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Delete worker error:', error);
     return {
@@ -217,10 +217,10 @@ export const fetchRecommendedWorkers = async (params: {
     if (params.area) query.set('area', params.area);
     if (params.topK) query.set('topK', String(params.topK));
     const response = await fetch(`${API_BASE_URL}/recommend-workers?${query.toString()}`);
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch recommendations');
     }
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     return {
       success: false,
@@ -239,7 +239,7 @@ export const logRecommendationSelection = async (
       body: JSON.stringify(payload),
     });
     if (!response.ok) throw new Error('Failed to log recommendation selection');
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
   }
@@ -255,7 +255,7 @@ export const submitRecommendationFeedback = async (
       body: JSON.stringify(payload),
     });
     if (!response.ok) throw new Error('Failed to save recommendation feedback');
-    return await response.json();
+    return await parseApiJson(response);
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
   }

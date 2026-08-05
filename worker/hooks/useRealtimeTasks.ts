@@ -128,11 +128,22 @@ export function useRealtimeTasks(
       return;
     }
 
-    setConnectionStatus("connecting");
-
     const socket = acquireSocketClient(authToken);
 
     socketRef.current = socket;
+
+    // The socket is shared/reused. If it's ALREADY connected when this screen
+    // mounts, the "connect" event won't fire again — so sync status immediately
+    // and (re)join the room, otherwise the banner is stuck on "Connecting…".
+    if (socket.connected) {
+      setConnectionStatus("connected");
+      setError(null);
+      socket.emit("join-worker", workerId);
+    } else {
+      setConnectionStatus("connecting");
+      // Ensure a connection attempt is in flight.
+      if (socket.disconnected) socket.connect();
+    }
 
     socket.on("connect", () => {
       setConnectionStatus("connected");

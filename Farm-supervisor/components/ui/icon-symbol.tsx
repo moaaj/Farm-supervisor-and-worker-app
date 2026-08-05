@@ -52,6 +52,8 @@ const MAPPING = {
   'envelope.fill': 'email',
   'number': 'tag',
   'lock.fill': 'lock',
+  'eye.fill': 'visibility',
+  'eye.slash.fill': 'visibility-off',
   'info.circle.fill': 'info',
   'doc.text.fill': 'description',
   'hand.raised.fill': 'pan-tool',

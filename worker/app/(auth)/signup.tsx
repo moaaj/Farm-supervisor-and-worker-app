@@ -1,8 +1,11 @@
+import { CANOPYNET_ICON, CANOPYNET_LOGO } from '@/constants/canopynetBranding';
+import { useAuth } from '@/contexts/AuthContext';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -12,21 +15,18 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import { useAuth } from '@/contexts/AuthContext';
-
-const { width } = Dimensions.get('window');
 
 // Theme colors
 const THEME = {
-  background: '#1a1a2e',
-  card: '#16213e',
-  primary: '#e94560',
-  secondary: '#0f3460',
-  accent: '#00d9ff',
-  text: '#ffffff',
-  textMuted: '#a0a0a0',
-  inputBg: '#0f3460',
-  error: '#ff4757',
+  background: '#0F1B2D',
+  card: '#16213E',
+  primary: '#2E7D32',
+  secondary: '#22405F',
+  accent: '#4CAF50',
+  text: '#FFFFFF',
+  textMuted: '#9FB0C3',
+  inputBg: '#0F2A44',
+  error: '#FF6B6B',
   success: '#2ed573',
 };
 
@@ -120,12 +120,17 @@ export default function Signup() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
       style={styles.container}
     >
+      <StatusBar style="light" />
       <ScrollView 
         contentContainerStyle={styles.scrollContainer}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Header */}
         <View style={styles.header}>
+          <View style={styles.logoBadge}>
+            <Image source={CANOPYNET_ICON} style={styles.logoImg} resizeMode="contain" />
+          </View>
           <Text style={styles.title}>Create Account</Text>
           <Text style={styles.subtitle}>Join the Palm Oil Worker System</Text>
         </View>
@@ -279,7 +284,13 @@ export default function Signup() {
           <Text style={styles.backLinkText}>← Back to Login</Text>
         </TouchableOpacity>
 
-        <View style={{ height: 50 }} />
+        {/* Powered by CanopyNet */}
+        <View style={styles.poweredBy}>
+          <Text style={styles.poweredText}>Powered by</Text>
+          <Image source={CANOPYNET_LOGO} style={styles.poweredLogo} resizeMode="contain" />
+        </View>
+
+        <View style={{ height: 40 }} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -299,10 +310,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 25,
   },
+  logoBadge: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  logoImg: { width: 56, height: 56 },
+  poweredBy: { alignItems: 'center', marginTop: 20 },
+  poweredText: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    marginBottom: 6,
+    letterSpacing: 0.5,
+  },
+  poweredLogo: { width: 140, height: 24 },
   title: {
-    fontSize: 32,
+    fontSize: 30,
     fontWeight: '900',
-    color: THEME.primary,
+    color: THEME.text,
     letterSpacing: 1,
   },
   subtitle: {

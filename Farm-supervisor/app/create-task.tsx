@@ -30,6 +30,13 @@ export default function CreateTaskScreen() {
     setTaskType,
     area,
     setArea,
+    phases,
+    phasesLoading,
+    phaseBlocks,
+    selectedPhase,
+    selectedBlock,
+    handleSelectPhase,
+    handleSelectBlock,
     recommendations,
     recommendationLoading,
     recommendationFeedback,
@@ -96,15 +103,61 @@ export default function CreateTaskScreen() {
           editable={!submitting}
         />
 
-        <Text style={styles.label}>Area / Location (optional)</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. Block A"
-          placeholderTextColor="#999"
-          value={area}
-          onChangeText={setArea}
-          editable={!submitting}
-        />
+        <Text style={styles.label}>Phase</Text>
+        {phasesLoading ? (
+          <ActivityIndicator size="small" color="#2E7D32" style={{ alignSelf: 'flex-start' }} />
+        ) : phases.length === 0 ? (
+          <Text style={styles.hint}>No phases available. Check CanopyNet connection.</Text>
+        ) : (
+          <View style={styles.chipWrap}>
+            {phases.map((phase) => (
+              <TouchableOpacity
+                key={phase.id}
+                style={[styles.workerChip, selectedPhase?.id === phase.id && styles.workerChipActive]}
+                onPress={() => handleSelectPhase(phase)}
+                disabled={submitting}
+              >
+                <Text
+                  style={[
+                    styles.workerChipText,
+                    selectedPhase?.id === phase.id && styles.workerChipTextActive,
+                  ]}
+                >
+                  {phase.name}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {selectedPhase && (
+          <>
+            <Text style={styles.label}>Area / Block</Text>
+            {phaseBlocks.length === 0 ? (
+              <Text style={styles.hint}>No blocks in {selectedPhase.name}.</Text>
+            ) : (
+              <View style={styles.chipWrap}>
+                {phaseBlocks.map((block) => (
+                  <TouchableOpacity
+                    key={block.id}
+                    style={[styles.workerChip, selectedBlock?.id === block.id && styles.workerChipActive]}
+                    onPress={() => handleSelectBlock(block)}
+                    disabled={submitting}
+                  >
+                    <Text
+                      style={[
+                        styles.workerChipText,
+                        selectedBlock?.id === block.id && styles.workerChipTextActive,
+                      ]}
+                    >
+                      {block.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </>
+        )}
 
         <View style={styles.recommendationCard}>
           <View style={styles.recommendationHeader}>
@@ -284,6 +337,7 @@ const styles = StyleSheet.create({
   },
   textArea: { minHeight: 80, textAlignVertical: 'top' },
   workerList: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   workerChip: {
     paddingHorizontal: 14,
     paddingVertical: 10,

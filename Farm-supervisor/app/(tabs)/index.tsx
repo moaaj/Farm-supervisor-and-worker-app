@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useResponsiveWindow } from "@/hooks/use-responsive-window";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -22,6 +23,7 @@ import {
   RefreshControl,
   ActivityIndicator,
 } from "react-native";
+import { CANOPYNET_ICON } from "@/constants/canopynetBranding";
 
 const GRID_GUTTER = 12;
 
@@ -323,7 +325,7 @@ export default function DashboardScreen() {
         >
           <View style={styles.canopyPromoCard}>
             <View style={styles.canopyPromoIcon}>
-              <IconSymbol name="sensors" size={26} color="#FFFFFF" />
+              <Image source={CANOPYNET_ICON} style={styles.canopyPromoLogo} resizeMode="contain" />
             </View>
             <View style={styles.canopyPromoBody}>
               <Text style={styles.canopyPromoTitle}>CanopyNet IoT</Text>
@@ -812,9 +814,13 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
+  },
+  canopyPromoLogo: {
+    width: 30,
+    height: 30,
   },
   canopyPromoBody: {
     flex: 1,

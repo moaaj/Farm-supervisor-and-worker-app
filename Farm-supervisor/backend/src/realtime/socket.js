@@ -51,7 +51,9 @@ function setupSocket(server) {
       methods: ["GET", "POST"],
     },
     path: "/socket.io",
-    transports: ["websocket"],
+    // Allow polling as a fallback so clients on restrictive/mobile networks
+    // still connect (and upgrade to websocket when possible).
+    transports: ["websocket", "polling"],
     pingTimeout: Number(process.env.SOCKET_PING_TIMEOUT_MS || 20000),
     pingInterval: Number(process.env.SOCKET_PING_INTERVAL_MS || 25000),
   });

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/config/api';
+import { parseApiJson } from '@/services/authenticatedFetch';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -321,8 +322,8 @@ export async function fetchAIInsights(context: FarmContext): Promise<{ insights:
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
-    const json = await response.json();
-    if (json.success && json.data) {
+    const json = await parseApiJson(response);
+    if (json?.success && json.data) {
       return { insights: json.data.insights || [], source: json.data.source || 'fallback' };
     }
     return { insights: [], source: 'fallback' };
@@ -355,8 +356,8 @@ export async function analyzeTaskImage(
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
-    const json = await response.json();
-    if (json.success && json.data) {
+    const json = await parseApiJson(response);
+    if (json?.success && json.data) {
       return json.data;
     }
     return {

@@ -1,14 +1,24 @@
-import { createTask, fetchWorkers, type Task, type Worker } from '@/services/taskService';
+import { createTask, fetchWorkers, type Area, type Task, type Worker } from '@/services/taskService';
 import {
   fetchRecommendedWorkers,
   logRecommendationSelection,
   submitRecommendationFeedback,
   type WorkerRecommendation,
 } from '@/services/workerService';
+import { canopyNetAPI } from '@/services/canopynetService';
 import { useTaskStore } from '@/stores/taskStore';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
+
+export interface TaskPhase {
+  id: number;
+  name: string;
+}
+
+function asRecord(value: unknown): Record<string, any> {
+  return value && typeof value === 'object' ? (value as Record<string, any>) : {};
+}
 
 function showPlatformAlert(title: string, message: string) {
   if (Platform.OS === 'web') window.alert(`${title}: ${message}`);
@@ -30,6 +40,11 @@ export function useQuickCreateTask() {
   const [selectedWorker, setSelectedWorker] = useState<Worker | null>(null);
   const [taskType, setTaskType] = useState('General Work');
   const [area, setArea] = useState('');
+  const [phases, setPhases] = useState<TaskPhase[]>([]);
+  const [blocksByPhase, setBlocksByPhase] = useState<Record<number, Area[]>>({});
+  const [phasesLoading, setPhasesLoading] = useState(false);
+  const [selectedPhase, setSelectedPhase] = useState<TaskPhase | null>(null);
+  const [selectedBlock, setSelectedBlock] = useState<Area | null>(null);
   const [recommendations, setRecommendations] = useState<WorkerRecommendation[]>([]);
   const [recommendationId, setRecommendationId] = useState<string | null>(null);
   const [recommendationLoading, setRecommendationLoading] = useState(false);
@@ -54,6 +69,64 @@ export function useQuickCreateTask() {
   useEffect(() => {
     void loadWorkers();
   }, [loadWorkers]);
+
+  // Load CanopyNet phases + blocks (grouped by phase).
+  useEffect(() => {
+    let cancelled = false;
+    setPhasesLoading(true);
+    Promise.all([
+      canopyNetAPI.getPhases().catch(() => []),
+      canopyNetAPI.getBlocks().catch(() => []),
+    ])
+      .then(([rawPhases, rawBlocks]) => {
+        if (cancelled) return;
+        const phaseList: TaskPhase[] = (Array.isArray(rawPhases) ? rawPhases : [])
+          .map((p) => {
+            const rec = asRecord(p);
+            return { id: Number(rec.id), name: String(rec.name ?? `Phase ${rec.id}`) };
+          })
+          .filter((p) => Number.isFinite(p.id));
+        const grouped: Record<number, Area[]> = {};
+        (Array.isArray(rawBlocks) ? rawBlocks : []).forEach((b) => {
+          const rec = asRecord(b);
+          const phaseId = Number(rec.phaseId ?? rec.phaseid ?? rec.phase_id);
+          const block: Area = {
+            id: Number(rec.id),
+            name: String(rec.name ?? rec.blockname ?? rec.block_name ?? `Block ${rec.id}`),
+            description: '',
+          };
+          if (!Number.isFinite(block.id) || !Number.isFinite(phaseId)) return;
+          (grouped[phaseId] ||= []).push(block);
+        });
+        setPhases(phaseList);
+        setBlocksByPhase(grouped);
+      })
+      .finally(() => {
+        if (!cancelled) setPhasesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const phaseBlocks = useMemo<Area[]>(() => {
+    if (!selectedPhase) return [];
+    return blocksByPhase[selectedPhase.id] ?? [];
+  }, [selectedPhase, blocksByPhase]);
+
+  const handleSelectPhase = useCallback((phase: TaskPhase) => {
+    setSelectedPhase(phase);
+    setSelectedBlock(null);
+    setArea(phase.name);
+  }, []);
+
+  const handleSelectBlock = useCallback(
+    (block: Area) => {
+      setSelectedBlock(block);
+      setArea(selectedPhase ? `${selectedPhase.name} · ${block.name}` : block.name);
+    },
+    [selectedPhase],
+  );
 
   useEffect(() => {
     const normalizedTaskType = taskType.trim();
@@ -127,8 +200,8 @@ export function useQuickCreateTask() {
         start_date: start.toISOString().split('T')[0],
         end_date: end.toISOString().split('T')[0],
         progress: 0,
-        area_id: null,
-        area_name: area || null,
+        area_id: selectedBlock?.id ?? null,
+        area_name: area || selectedBlock?.name || null,
         asset_id: null,
         asset_name: null,
         created_by: 'Supervisor',
@@ -147,7 +220,8 @@ export function useQuickCreateTask() {
         assignedToName: selectedWorker.name,
         startDate: start.toISOString().split('T')[0],
         endDate: end.toISOString().split('T')[0],
-        areaName: area || undefined,
+        areaId: selectedBlock?.id ?? undefined,
+        areaName: area || selectedBlock?.name || undefined,
         createdBy: 'Supervisor',
         clientRequestId,
       });
@@ -194,6 +268,7 @@ export function useQuickCreateTask() {
     description,
     taskType,
     area,
+    selectedBlock,
     addOptimisticTask,
     reconcileOptimisticTask,
     recommendationId,
@@ -214,6 +289,13 @@ export function useQuickCreateTask() {
     setTaskType,
     area,
     setArea,
+    phases,
+    phasesLoading,
+    phaseBlocks,
+    selectedPhase,
+    selectedBlock,
+    handleSelectPhase,
+    handleSelectBlock,
     recommendations,
     recommendationLoading,
     recommendationFeedback,

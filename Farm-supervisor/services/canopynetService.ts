@@ -116,6 +116,12 @@ export const canopyNetAPI = {
 
   getAssets: () => canopyNetRequest('/assets'),
   getUnassignedAssets: () => canopyNetRequest('/assets/unassigned'),
+  createAsset: (body: Record<string, unknown>) =>
+    canopyNetRequest('/assets', { method: 'POST', body }),
+  updateAsset: (id: string | number, body: Record<string, unknown>) =>
+    canopyNetRequest(`/assets/${id}`, { method: 'PUT', body }),
+  deleteAsset: (id: string | number) =>
+    canopyNetRequest(`/assets/${id}`, { method: 'DELETE' }),
   assignAssetGps: (id: string | number, body: Record<string, unknown>) =>
     canopyNetRequest(`/assets/${id}/assign_gps`, { method: 'POST', body }),
   getAssetHistory: (id: string | number) =>
@@ -146,6 +152,12 @@ export const canopyNetAPI = {
   getTaskAssignedAssets: () => canopyNetRequest('/task-assigned-assets'),
 
   getPhases: () => canopyNetRequest('/phases'),
+  createPhase: (body: Record<string, unknown>) =>
+    canopyNetRequest('/phases', { method: 'POST', body }),
+  updatePhase: (id: string | number, body: Record<string, unknown>) =>
+    canopyNetRequest(`/phases/${id}`, { method: 'PUT', body }),
+  deletePhase: (id: string | number) =>
+    canopyNetRequest(`/phases/${id}`, { method: 'DELETE' }),
   getBlocks: () => canopyNetRequest('/blocks', { auth: false }),
   getTrees: () => canopyNetRequest('/trees', { auth: false }),
   getLogs: () => canopyNetRequest('/logs', { auth: false }),

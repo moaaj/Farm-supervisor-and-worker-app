@@ -77,7 +77,23 @@ export const signup = async (data: SignupData): Promise<AuthResponse> => {
 
     clearTimeout(timeoutId);
 
-    const result = await response.json();
+    // Parse safely — server may return a non-JSON error page.
+    const text = await response.text();
+    let result: AuthResponse | null = null;
+    try {
+      result = text ? (JSON.parse(text) as AuthResponse) : null;
+    } catch {
+      result = null;
+    }
+
+    if (!result) {
+      return {
+        success: false,
+        message: response.ok
+          ? 'Unexpected server response. Please try again.'
+          : `Sign up failed (${response.status}). Please try again.`,
+      };
+    }
     return result;
   } catch (error) {
     console.error('Signup error:', error);

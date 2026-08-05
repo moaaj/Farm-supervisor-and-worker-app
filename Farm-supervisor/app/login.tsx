@@ -1,50 +1,62 @@
+import { CANOPYNET_LOGO } from '@/constants/canopynetBranding';
 import { useAuth } from '@/contexts/AuthContext';
 import { useResponsiveWindow } from '@/hooks/use-responsive-window';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View
+  View,
 } from 'react-native';
+
+type LoginRole = 'admin' | 'worker';
 
 export default function LoginScreen() {
   const responsive = useResponsiveWindow();
   const maxForm = Math.min(responsive.width, responsive.contentMaxWidth);
-  const cardWidth = maxForm > 500 ? 420 : maxForm > 400 ? 360 : maxForm * 0.92;
+  const cardWidth = maxForm > 480 ? 440 : maxForm * 0.94;
+
+  const [role, setRole] = useState<LoginRole>('admin');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isFormValid, setIsFormValid] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const { login, isLoading, error, clearError } = useAuth(); // no automatic isAuthenticated redirect
+  const { login, isLoading, error, clearError } = useAuth();
   const router = useRouter();
 
-  // Check form validity
   useEffect(() => {
     setIsFormValid(username.trim().length > 0 && password.length >= 1);
   }, [username, password]);
 
   const displayedError = errorMessage || error || '';
 
+  const clearErrors = () => {
+    if (displayedError) {
+      setErrorMessage('');
+      clearError();
+    }
+  };
+
   const handleLogin = async () => {
-    if (!isFormValid) return;
+    if (!isFormValid || isLoading) return;
     clearError();
     setErrorMessage('');
 
-    // Call login from AuthContext
     const result = await login({ username: username.trim(), password });
 
     if (result.success) {
-      // Only navigate after successful login
       router.replace('/(tabs)');
     } else {
-      // Keep user on login and show an inline error message
       const message = result.message || 'Invalid username or password';
       setErrorMessage(message);
       if (Platform.OS === 'web') {
@@ -54,143 +66,234 @@ export default function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <LinearGradient
+      colors={['#BFE0BC', '#DFF0DC', '#F3F9F1']}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 0, y: 1 }}
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <StatusBar style="dark" />
-      
-      <View style={styles.inner}>
-        {/* Header */}
-        <View style={styles.headerArea}>
-          <Text style={styles.title}>Farm Supervisor</Text>
-          <Text style={styles.subtitle}>Login to your account</Text>
-        </View>
-
-        {/* Login Form */}
-        <View style={[styles.card, { width: cardWidth }]}>
-          {displayedError ? <Text style={styles.errorText}>{displayedError}</Text> : null}
-
-          <TextInput
-            placeholder="Username / Email / Supervisor ID"
-            placeholderTextColor="#999"
-            style={styles.input}
-            autoCapitalize="none"
-            value={username}
-            onChangeText={(text) => {
-              setUsername(text);
-              if (displayedError) {
-                setErrorMessage('');
-                clearError();
-              }
-            }}
-          />
-
-          <TextInput
-            placeholder="Password"
-            placeholderTextColor="#999"
-            secureTextEntry
-            style={styles.input}
-            value={password}
-            onChangeText={(text) => {
-              setPassword(text);
-              if (displayedError) {
-                setErrorMessage('');
-                clearError();
-              }
-            }}
-          />
-
-          <TouchableOpacity
-            style={[styles.loginBtn, (!isFormValid || isLoading) && styles.loginBtnDisabled]}
-            onPress={handleLogin}
-            disabled={!isFormValid || isLoading}
-          >
-            <Text style={styles.loginBtnText}>{isLoading ? 'Logging in...' : 'Login'}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Footer */}
-        <TouchableOpacity
-          style={styles.footer}
-          onPress={() => router.push('/signup')}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.footerText}>
-            Don't have an account? <Text style={styles.signupLink}>Sign Up</Text>
-          </Text>
-        </TouchableOpacity>
-      </View>
-    </KeyboardAvoidingView>
+          <View style={[styles.card, { width: cardWidth }]}>
+            {/* Logo */}
+            <Image source={CANOPYNET_LOGO} style={styles.logo} resizeMode="contain" />
+
+            {/* Heading */}
+            <Text style={styles.title}>Welcome Back</Text>
+            <Text style={styles.subtitle}>CanopyNet Digital Dashboard</Text>
+
+            {/* Role toggle */}
+            <View style={styles.toggle}>
+              <TouchableOpacity
+                style={[styles.toggleBtn, role === 'admin' && styles.toggleBtnActive]}
+                onPress={() => setRole('admin')}
+                activeOpacity={0.9}
+              >
+                <Text style={[styles.toggleText, role === 'admin' && styles.toggleTextActive]}>
+                  Admin / Manager
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.toggleBtn, role === 'worker' && styles.toggleBtnActive]}
+                onPress={() => setRole('worker')}
+                activeOpacity={0.9}
+              >
+                <Text style={[styles.toggleText, role === 'worker' && styles.toggleTextActive]}>
+                  Worker
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {displayedError ? <Text style={styles.errorText}>{displayedError}</Text> : null}
+
+            {/* Username */}
+            <Text style={styles.label}>USERNAME</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your username"
+              placeholderTextColor="#9AA3B2"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={username}
+              onChangeText={(t) => {
+                setUsername(t);
+                clearErrors();
+              }}
+            />
+
+            {/* Password */}
+            <Text style={styles.label}>PASSWORD</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your password"
+              placeholderTextColor="#9AA3B2"
+              secureTextEntry
+              value={password}
+              onChangeText={(t) => {
+                setPassword(t);
+                clearErrors();
+              }}
+              onSubmitEditing={handleLogin}
+            />
+
+            {/* Sign In */}
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={handleLogin}
+              disabled={!isFormValid || isLoading}
+              style={styles.signInWrap}
+            >
+              <LinearGradient
+                colors={
+                  !isFormValid || isLoading ? ['#A9D8B4', '#A9D8B4'] : ['#33C15E', '#129E44']
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.signInBtn}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.signInText}>Sign In  →</Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+
+            {/* Footer */}
+            <Text style={styles.footer}>© 2025 CanopyNet. Smart Plantation System.</Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { 
-    flex: 1, 
-    backgroundColor: '#FFFFFF' 
+  container: {
+    flex: 1,
   },
-  inner: { 
-    flex: 1, 
-    justifyContent: 'center', 
-    alignItems: 'center', 
+  flex: {
+    flex: 1,
+  },
+  scroll: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 20,
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    paddingHorizontal: 26,
+    paddingVertical: 32,
+    alignItems: 'center',
+    shadowColor: '#1B5E20',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.15,
+    shadowRadius: 28,
+    elevation: 10,
+  },
+  logo: {
+    width: 220,
+    height: 46,
+    marginBottom: 18,
+  },
+  title: {
+    fontSize: 30,
+    fontWeight: '800',
+    color: '#1A2B1E',
+  },
+  subtitle: {
+    fontSize: 14,
+    color: '#6B7280',
+    marginTop: 6,
+    marginBottom: 22,
+  },
+  toggle: {
+    flexDirection: 'row',
+    backgroundColor: '#ECEEF6',
+    borderRadius: 14,
+    padding: 5,
     width: '100%',
+    marginBottom: 22,
   },
-  headerArea: { 
-    alignItems: 'center', 
-    marginBottom: 40 
+  toggleBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  title: { 
-    fontSize: 28, 
-    color: '#2E7D32', 
+  toggleBtnActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  toggleText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#8A94A6',
+  },
+  toggleTextActive: {
+    color: '#159B3C',
     fontWeight: '700',
   },
-  subtitle: { 
-    fontSize: 16, 
-    color: '#666', 
-    marginTop: 8,
-  },
-  card: { 
-    maxWidth: '100%',
-  },
-  input: { 
-    backgroundColor: '#F5F5F5', 
-    borderRadius: 10, 
-    padding: 16, 
-    fontSize: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-  },
-  loginBtn: { 
-    backgroundColor: '#2E7D32', 
-    padding: 16, 
-    borderRadius: 10, 
-    alignItems: 'center', 
-    marginTop: 8,
-  },
-  loginBtnDisabled: {
-    backgroundColor: '#A5D6A7',
-  },
-  loginBtnText: { 
-    color: '#FFFFFF', 
-    fontSize: 16, 
-    fontWeight: '600',
-  },
-  footer: { 
-    marginTop: 30 
-  },
-  footerText: { 
-    color: '#666', 
-    fontSize: 15 
-  },
-  signupLink: { 
-    color: '#2E7D32', 
-    fontWeight: '600',
-  },
   errorText: {
+    alignSelf: 'flex-start',
     color: '#D32F2F',
-    marginBottom: 12,
-    fontSize: 14,
+    fontSize: 13,
+    marginBottom: 10,
+  },
+  label: {
+    alignSelf: 'flex-start',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#4B5563',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  input: {
+    width: '100%',
+    backgroundColor: '#EEF1FC',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    fontSize: 15,
+    color: '#1F2937',
+    marginBottom: 18,
+  },
+  signInWrap: {
+    width: '100%',
+    borderRadius: 14,
+    overflow: 'hidden',
+    marginTop: 2,
+  },
+  signInBtn: {
+    paddingVertical: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signInText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  footer: {
+    fontSize: 12,
+    color: '#9CA3AF',
+    marginTop: 24,
+    textAlign: 'center',
   },
 });

@@ -3,6 +3,7 @@
  */
 
 import { getApiUrl, DEFAULT_HEADERS, REQUEST_TIMEOUT } from '@/config/api';
+import { parseApiJson } from '@/services/authenticatedFetch';
 
 export interface ProfileData {
   id: number;
@@ -56,7 +57,7 @@ export const getProfile = async (id: number, token: string): Promise<ProfileResp
 
     clearTimeout(timeoutId);
 
-    const result = await response.json();
+    const result = await parseApiJson(response);
     return result;
   } catch (error) {
     console.error('Get profile error:', error);
@@ -96,7 +97,7 @@ export const updateProfile = async (data: UpdateProfileData, token: string): Pro
 
     clearTimeout(timeoutId);
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       const errorText = await response.text();
       console.error('Profile update API error:', response.status, errorText);
       return {
@@ -105,7 +106,7 @@ export const updateProfile = async (data: UpdateProfileData, token: string): Pro
       };
     }
 
-    const result = await response.json();
+    const result = await parseApiJson(response);
     
     // Ensure profile image is included in response
     if (result.success && result.user) {
@@ -142,7 +143,7 @@ export const changePassword = async (data: ChangePasswordData, token: string): P
 
     clearTimeout(timeoutId);
 
-    const result = await response.json();
+    const result = await parseApiJson(response);
     return result;
   } catch (error) {
     console.error('Change password error:', error);

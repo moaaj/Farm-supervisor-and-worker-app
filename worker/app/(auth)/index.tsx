@@ -1,56 +1,53 @@
+import { CANOPYNET_ICON, CANOPYNET_LOGO } from '@/constants/canopynetBranding';
+import { useAuth } from '@/contexts/AuthContext';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
+  Image,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View
+  View,
 } from 'react-native';
-import { useAuth } from '@/contexts/AuthContext';
-
-const { width } = Dimensions.get('window');
 
 // Theme colors
 const THEME = {
-  background: '#1a1a2e',
-  card: '#16213e',
-  primary: '#e94560',
-  secondary: '#0f3460',
-  accent: '#00d9ff',
-  text: '#ffffff',
-  textMuted: '#a0a0a0',
-  inputBg: '#0f3460',
-  error: '#ff4757',
-  success: '#2ed573',
+  background: '#0F1B2D',
+  gradientA: '#16324F',
+  gradientB: '#0B1524',
+  card: '#16213E',
+  primary: '#2E7D32',
+  primaryDark: '#1B5E20',
+  accent: '#4CAF50',
+  text: '#FFFFFF',
+  textMuted: '#9FB0C3',
+  inputBg: '#0F2A44',
+  border: '#22405F',
+  error: '#FF6B6B',
 };
 
 export default function Login() {
   const router = useRouter();
   const { login, isLoading } = useAuth();
-  
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
   const handleLogin = async () => {
     setError('');
-    
-    if (!username.trim()) {
-      setError('Please enter your username');
-      return;
-    }
-    if (!password.trim()) {
-      setError('Please enter your password');
-      return;
-    }
+    if (!username.trim()) return setError('Please enter your username');
+    if (!password.trim()) return setError('Please enter your password');
 
     const result = await login(username, password);
-    
     if (result.success) {
       router.replace('/(tabs)');
     } else {
@@ -59,140 +56,180 @@ export default function Login() {
   };
 
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
+    <LinearGradient
+      colors={[THEME.gradientA, THEME.gradientB]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 0, y: 1 }}
       style={styles.container}
     >
-      <View style={styles.inner}>
-        {/* Header */}
-        <View style={styles.headerArea}>
-          <Text style={styles.emoji}>🌴</Text>
-          <Text style={styles.title}>PALM OIL</Text>
-          <Text style={styles.titleBold}>WORKER</Text>
-          <Text style={styles.subtitle}>Field Management System</Text>
-        </View>
-
-        {/* Login Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Welcome Back</Text>
-          <Text style={styles.cardSubtitle}>Sign in to continue</Text>
-
-          {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>⚠️ {error}</Text>
+      <StatusBar style="light" />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View style={styles.headerArea}>
+            <View style={styles.logoBadge}>
+              <Image source={CANOPYNET_ICON} style={styles.logoImg} resizeMode="contain" />
             </View>
-          ) : null}
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>USERNAME</Text>
-            <TextInput 
-              placeholder="testuser" 
-              placeholderTextColor={THEME.textMuted}
-              style={styles.input} 
-              autoCapitalize="none"
-              keyboardType="default"
-              value={username}
-              onChangeText={setUsername}
-              editable={!isLoading}
-            />
+            <Text style={styles.title}>PALM OIL</Text>
+            <Text style={styles.titleBold}>WORKER</Text>
+            <Text style={styles.subtitle}>Field Management System</Text>
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>PASSWORD</Text>
-            <TextInput 
-              placeholder="••••••••" 
-              placeholderTextColor={THEME.textMuted}
-              secureTextEntry 
-              style={styles.input} 
-              value={password}
-              onChangeText={setPassword}
-              editable={!isLoading}
-            />
+          {/* Login Card */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Welcome Back</Text>
+            <Text style={styles.cardSubtitle}>Sign in to continue</Text>
+
+            {error ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>⚠️  {error}</Text>
+              </View>
+            ) : null}
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>USERNAME</Text>
+              <TextInput
+                placeholder="Enter your username"
+                placeholderTextColor={THEME.textMuted}
+                style={styles.input}
+                autoCapitalize="none"
+                value={username}
+                onChangeText={setUsername}
+                editable={!isLoading}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>PASSWORD</Text>
+              <View style={styles.passwordRow}>
+                <TextInput
+                  placeholder="••••••••"
+                  placeholderTextColor={THEME.textMuted}
+                  secureTextEntry={!showPassword}
+                  style={styles.passwordInput}
+                  value={password}
+                  onChangeText={setPassword}
+                  editable={!isLoading}
+                  onSubmitEditing={handleLogin}
+                />
+                <TouchableOpacity onPress={() => setShowPassword((s) => !s)} hitSlop={8}>
+                  <Text style={styles.showText}>{showPassword ? 'Hide' : 'Show'}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={handleLogin}
+              disabled={isLoading}
+              style={styles.loginBtnWrap}
+            >
+              <LinearGradient
+                colors={[THEME.primary, THEME.primaryDark]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.loginBtn}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.loginBtnText}>SIGN IN</Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity 
-            style={[styles.loginBtn, isLoading && styles.loginBtnDisabled]} 
-            onPress={handleLogin}
+          {/* Footer */}
+          <TouchableOpacity
+            style={styles.footer}
+            onPress={() => router.push('/(auth)/signup')}
             disabled={isLoading}
           >
-            {isLoading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.loginBtnText}>SIGN IN</Text>
-            )}
+            <Text style={styles.footerText}>
+              New Worker? <Text style={styles.signupLink}>Create Account</Text>
+            </Text>
           </TouchableOpacity>
 
-        </View>
-
-        {/* Footer: Links to signup */}
-        <TouchableOpacity 
-          style={styles.footer} 
-          onPress={() => router.push('/(auth)/signup')}
-          disabled={isLoading}
-        >
-          <Text style={styles.footerText}>
-            New Worker? <Text style={styles.signupLink}>Create Account</Text>
-          </Text>
-        </TouchableOpacity>
-
-        {/* Role Selection */}
-        <View style={styles.roleInfo}>
-          <Text style={styles.roleText}>👷 Field Worker • 👔 Supervisor</Text>
-        </View>
-      </View>
-    </KeyboardAvoidingView>
+          {/* Powered by CanopyNet */}
+          <View style={styles.poweredBy}>
+            <Text style={styles.poweredText}>Powered by</Text>
+            <Image source={CANOPYNET_LOGO} style={styles.poweredLogo} resizeMode="contain" />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { 
-    flex: 1, 
-    backgroundColor: THEME.background 
+  container: { flex: 1 },
+  flex: { flex: 1 },
+  scroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    paddingVertical: 40,
   },
-  inner: { 
-    flex: 1, 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    padding: 20 
+  headerArea: { alignItems: 'center', marginBottom: 28 },
+  logoBadge: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 8,
   },
-  headerArea: { 
-    alignItems: 'center', 
-    marginBottom: 30 
+  logoImg: { width: 64, height: 64 },
+  title: {
+    fontSize: 15,
+    color: THEME.accent,
+    letterSpacing: 6,
+    fontWeight: '600',
   },
-  emoji: { 
-    fontSize: 60, 
-    marginBottom: 10 
+  titleBold: {
+    fontSize: 40,
+    fontWeight: '900',
+    color: THEME.text,
+    marginTop: -2,
+    letterSpacing: 1,
   },
-  title: { 
-    fontSize: 16, 
-    color: THEME.accent, 
-    letterSpacing: 6, 
-    fontWeight: '500' 
-  },
-  titleBold: { 
-    fontSize: 42, 
-    fontWeight: '900', 
-    color: THEME.primary, 
-    marginTop: -5 
-  },
-  subtitle: { 
-    fontSize: 12, 
-    color: THEME.textMuted, 
-    marginTop: 5,
+  subtitle: {
+    fontSize: 12,
+    color: THEME.textMuted,
+    marginTop: 6,
     letterSpacing: 2,
   },
-  card: { 
-    width: width * 0.9, 
+  card: {
+    width: '100%',
     maxWidth: 400,
-    backgroundColor: THEME.card, 
-    borderRadius: 20, 
-    padding: 25,
+    backgroundColor: THEME.card,
+    borderRadius: 22,
+    padding: 24,
     borderWidth: 1,
-    borderColor: THEME.secondary,
+    borderColor: THEME.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    elevation: 8,
   },
   cardTitle: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: '800',
     color: THEME.text,
     textAlign: 'center',
   },
@@ -203,81 +240,79 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   errorBox: {
-    backgroundColor: 'rgba(255, 71, 87, 0.15)',
-    borderRadius: 8,
+    backgroundColor: 'rgba(255, 107, 107, 0.15)',
+    borderRadius: 10,
     padding: 12,
-    marginBottom: 15,
+    marginBottom: 16,
     borderLeftWidth: 3,
     borderLeftColor: THEME.error,
   },
-  errorText: {
-    color: THEME.error,
-    fontSize: 13,
-  },
-  inputGroup: { 
-    marginBottom: 18 
-  },
-  label: { 
-    fontSize: 11, 
-    fontWeight: 'bold', 
-    color: THEME.accent, 
+  errorText: { color: THEME.error, fontSize: 13 },
+  inputGroup: { marginBottom: 18 },
+  label: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: THEME.accent,
     marginBottom: 8,
     letterSpacing: 1,
   },
-  input: { 
-    backgroundColor: THEME.inputBg, 
-    borderRadius: 12, 
-    padding: 15, 
+  input: {
+    backgroundColor: THEME.inputBg,
+    borderRadius: 12,
+    padding: 15,
     fontSize: 16,
     color: THEME.text,
     borderWidth: 1,
-    borderColor: THEME.secondary,
+    borderColor: THEME.border,
   },
-  loginBtn: { 
-    backgroundColor: THEME.primary, 
-    padding: 16, 
-    borderRadius: 12, 
-    alignItems: 'center', 
-    marginTop: 10,
+  passwordRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.inputBg,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingRight: 14,
   },
-  loginBtnDisabled: {
-    opacity: 0.7,
+  passwordInput: {
+    flex: 1,
+    padding: 15,
+    fontSize: 16,
+    color: THEME.text,
   },
-  loginBtnText: { 
-    color: '#FFFFFF', 
-    fontSize: 16, 
+  showText: {
+    color: THEME.accent,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  loginBtnWrap: {
+    marginTop: 8,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  loginBtn: {
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loginBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
     fontWeight: 'bold',
     letterSpacing: 1,
   },
-  demoHint: {
-    marginTop: 15,
-    alignItems: 'center',
+  footer: { marginTop: 24 },
+  footerText: { color: THEME.textMuted, fontSize: 14 },
+  signupLink: {
+    color: THEME.accent,
+    fontWeight: 'bold',
   },
-  demoText: {
-    color: THEME.textMuted,
+  poweredBy: { alignItems: 'center', marginTop: 28 },
+  poweredText: {
     fontSize: 11,
-    fontStyle: 'italic',
-  },
-  footer: { 
-    marginTop: 25 
-  },
-  footerText: { 
-    color: THEME.textMuted, 
-    fontSize: 14 
-  },
-  signupLink: { 
-    color: THEME.accent, 
-    fontWeight: 'bold', 
-    textDecorationLine: 'underline' 
-  },
-  roleInfo: {
-    marginTop: 20,
-    padding: 10,
-    backgroundColor: 'rgba(0, 217, 255, 0.1)',
-    borderRadius: 8,
-  },
-  roleText: {
     color: THEME.textMuted,
-    fontSize: 12,
+    marginBottom: 6,
+    letterSpacing: 0.5,
   },
+  poweredLogo: { width: 140, height: 24 },
 });

@@ -1,12 +1,13 @@
 import { CanopyNetLoginCard } from '@/components/canopynet/CanopyNetLoginCard';
 import { CanopyNetSectionCard } from '@/components/canopynet/CanopyNetSectionCard';
-import { IconSymbol } from '@/components/ui/icon-symbol';
+import { CANOPYNET_ICON, CANOPYNET_LOGO } from '@/constants/canopynetBranding';
 import { useCanopyNetData } from '@/hooks/useCanopyNetData';
 import { useCanopyNetAuth } from '@/hooks/useCanopyNetAuth';
 import { useResponsiveWindow } from '@/hooks/use-responsive-window';
 import React from 'react';
 import {
   ActivityIndicator,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -37,7 +38,7 @@ export default function CanopyNetScreen() {
       >
         <View style={styles.hero}>
           <View style={styles.heroIcon}>
-            <IconSymbol name="sensors" size={28} color="#FFFFFF" />
+            <Image source={CANOPYNET_ICON} style={styles.heroLogo} resizeMode="contain" />
           </View>
           <View style={styles.heroText}>
             <Text style={styles.heroTitle}>CanopyNet IoT</Text>
@@ -120,13 +121,21 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   heroIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
+  },
+  heroLogo: {
+    width: 36,
+    height: 36,
+  },
+  heroWordmark: {
+    width: 160,
+    height: 26,
   },
   heroText: {
     flex: 1,

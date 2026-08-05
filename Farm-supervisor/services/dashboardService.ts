@@ -2,6 +2,23 @@ import { API_BASE_URL } from '@/config/api';
 
 const DASHBOARD_API = `${API_BASE_URL}/dashboard`;
 
+/**
+ * Parse a response as JSON safely. Some responses (304 Not Modified, empty
+ * bodies, or cached responses) have no body, which makes response.json()
+ * throw "JSON Parse error: Unexpected end of input".
+ */
+async function safeJson<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  if (!text) {
+    return { success: true, data: undefined } as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error('Invalid JSON response from server');
+  }
+}
+
 // Types
 export interface WeatherData {
   temperature: number;
@@ -81,7 +98,7 @@ export const fetchDashboardData = async (): Promise<ApiResponse<DashboardData>> 
       throw new Error('Failed to fetch dashboard data');
     }
     
-    return await response.json();
+    return await safeJson(response);
   } catch (error) {
     console.error('Dashboard fetch error:', error);
     return {
@@ -105,15 +122,17 @@ export const fetchWeather = async (
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
       },
       signal: controller.signal,
     });
-    
-    if (!response.ok) {
+
+    if (!response.ok && response.status !== 304) {
       throw new Error('Failed to fetch weather data');
     }
-    
-    return await response.json();
+
+    return await safeJson(response);
   } catch (error) {
     console.error('Weather fetch error:', error);
     return {
@@ -139,7 +158,7 @@ export const fetchOverview = async (): Promise<ApiResponse<OverviewData>> => {
       throw new Error('Failed to fetch overview data');
     }
     
-    return await response.json();
+    return await safeJson(response);
   } catch (error) {
     console.error('Overview fetch error:', error);
     return {
@@ -163,7 +182,7 @@ export const fetchAnnouncements = async (): Promise<ApiResponse<Announcement[]>>
       throw new Error('Failed to fetch announcements');
     }
     
-    return await response.json();
+    return await safeJson(response);
   } catch (error) {
     console.error('Announcements fetch error:', error);
     return {
@@ -187,7 +206,7 @@ export const markAnnouncementRead = async (id: string): Promise<ApiResponse<void
       throw new Error('Failed to mark announcement as read');
     }
     
-    return await response.json();
+    return await safeJson(response);
   } catch (error) {
     console.error('Mark read error:', error);
     return {
@@ -211,7 +230,7 @@ export const fetchRecentActivity = async (limit: number = 10): Promise<ApiRespon
       throw new Error('Failed to fetch activity data');
     }
     
-    return await response.json();
+    return await safeJson(response);
   } catch (error) {
     console.error('Activity fetch error:', error);
     return {

@@ -1,5 +1,5 @@
 ﻿import { IconSymbol } from '@/components/ui/icon-symbol';
-import { BLOCKS, TASK_SUBTYPES, TASK_TYPES } from '@/constants/taskForm';
+import { TASK_SUBTYPES, TASK_TYPES } from '@/constants/taskForm';
 import type { useCreateTaskForm } from '@/hooks/useCreateTaskForm';
 import type { Asset, Worker } from '@/services/taskService';
 import { getPriorityColor } from '@/utils/taskFilters';
@@ -46,11 +46,17 @@ export function CreateTaskModal({
     priority,
     startDate,
     endDate,
+    phases,
+    phasesLoading,
+    phaseBlocks,
+    selectedPhase,
+    canopyAssets,
+    canopyAssetsLoading,
     selectedArea,
     selectedAsset,
     recommendedWorkers,
     recommendedWorkersLoading,
-    selectedWorker,
+    selectedWorkers,
     submitting,
     showStartDatePicker,
     showEndDatePicker,
@@ -59,12 +65,19 @@ export function CreateTaskModal({
     setEndDate,
     setSelectedArea,
     setSelectedAsset,
-    setSelectedWorker,
     setShowStartDatePicker,
     setShowEndDatePicker,
+    handleSelectPhase,
+    toggleWorker,
     handleTaskTypeSelect,
     handleTaskSubtypeSelect,
   } = form;
+
+  const isWorkerSelected = (worker: Worker) =>
+    selectedWorkers.some((w) => w.id === worker.id);
+
+  // Prefer CanopyNet assets; fall back to the farm asset list if unavailable.
+  const assetOptions = canopyAssets.length > 0 ? canopyAssets : assets;
 
   return (<Modal visible={visible} animationType="slide">
         <SafeAreaView style={styles.modalContainer}>
@@ -142,9 +155,12 @@ export function CreateTaskModal({
               </>
             )}
 
-            {/* Assign to Worker - AI recommendations for this specific task */}
+            {/* Assign to Workers - AI recommendations for this specific task */}
             <View style={styles.assignWorkerHeader}>
-              <Text style={styles.label}>Assign to Worker</Text>
+              <Text style={styles.label}>
+                Assign to Workers
+                {selectedWorkers.length > 0 ? ` (${selectedWorkers.length})` : ''}
+              </Text>
               {(recommendedWorkers.length > 0 || recommendedWorkersLoading) && (
                 <View style={styles.aiRecBadge}>
                   <IconSymbol name="sparkles" size={12} color="#9C27B0" />
@@ -175,30 +191,31 @@ export function CreateTaskModal({
                 {(recommendedWorkers.length > 0
                   ? recommendedWorkers
                   : workers
-                ).map((worker, index) => (
+                ).map((worker, index) => {
+                  const checked = isWorkerSelected(worker);
+                  return (
                   <TouchableOpacity
                     key={worker.id}
                     style={[
                       styles.optionButton,
-                      selectedWorker?.id === worker.id &&
-                        styles.optionButtonActive,
+                      checked && styles.optionButtonActive,
                       recommendedWorkers.length > 0 &&
                         index === 0 &&
                         styles.optionButtonAiTop,
                       recommendedWorkers.length > 0 &&
                         styles.workerOptionWithRec,
                     ]}
-                    onPress={() => setSelectedWorker(worker)}
+                    onPress={() => toggleWorker(worker)}
                   >
                     <View style={styles.workerOptionRow}>
                       <View style={styles.workerOptionLeft}>
                         <Text
                           style={[
                             styles.optionText,
-                            selectedWorker?.id === worker.id &&
-                              styles.optionTextActive,
+                            checked && styles.optionTextActive,
                           ]}
                         >
+                          {checked ? '☑ ' : '☐ '}
                           {worker.name}
                         </Text>
                         {recommendedWorkers.length > 0 &&
@@ -220,16 +237,21 @@ export function CreateTaskModal({
                       )}
                     </View>
                   </TouchableOpacity>
-                ))}
+                  );
+                })}
               </View>
             )}
 
-            {/* Selected Worker Summary */}
-            {selectedWorker && (
+            {/* Selected Workers Summary */}
+            {selectedWorkers.length > 0 && (
               <View style={styles.summaryBox}>
                 <IconSymbol name="person.fill" size={16} color="#2E7D32" />
                 <Text style={styles.summaryText}>
-                  Assigned to: {selectedWorker.name}
+                  {selectedWorkers.length === 1
+                    ? `Assigned to: ${selectedWorkers[0].name}`
+                    : `Assigned to ${selectedWorkers.length}: ${selectedWorkers
+                        .map((w) => w.name)
+                        .join(', ')}`}
                 </Text>
               </View>
             )}
@@ -437,60 +459,124 @@ export function CreateTaskModal({
               </Text>
             )}
 
-            {/* Area / Block */}
-            <Text style={styles.label}>Area / Block </Text>
-
-            <View style={styles.blockContainer}>
-              <ScrollView
-                style={{ maxHeight: 200 }}
-                showsVerticalScrollIndicator
-                nestedScrollEnabled
-              >
-                {BLOCKS.map((block) => (
+            {/* Phase (CanopyNet) */}
+            <Text style={styles.label}>Phase </Text>
+            {phasesLoading ? (
+              <View style={styles.workerLoadingBox}>
+                <ActivityIndicator size="small" color="#2E7D32" />
+                <Text style={styles.workerLoadingText}>Loading phases…</Text>
+              </View>
+            ) : phases.length === 0 ? (
+              <View style={styles.workerEmptyBox}>
+                <Text style={styles.workerEmptyText}>
+                  No phases available. Check CanopyNet connection.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.verticalOptionsContainer}>
+                {phases.map((phase) => (
                   <TouchableOpacity
-                    key={block.id}
+                    key={phase.id}
                     style={[
-                      styles.blockItem,
-                      selectedArea?.id === block.id && styles.blockItemActive,
+                      styles.optionButton,
+                      selectedPhase?.id === phase.id && styles.optionButtonActive,
                     ]}
-                    onPress={() => setSelectedArea(block)}
+                    onPress={() => handleSelectPhase(phase)}
                   >
                     <Text
                       style={[
-                        styles.blockText,
-                        selectedArea?.id === block.id && styles.blockTextActive,
+                        styles.optionText,
+                        selectedPhase?.id === phase.id && styles.optionTextActive,
                       ]}
                     >
-                      {block.name}
+                      {phase.name}
                     </Text>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
-            </View>
+              </View>
+            )}
 
-            {/* Asset / Equipment */}
+            {/* Area / Block (within selected phase) */}
+            {selectedPhase && (
+              <>
+                <Text style={styles.label}>Area / Block </Text>
+                {phaseBlocks.length === 0 ? (
+                  <View style={styles.workerEmptyBox}>
+                    <Text style={styles.workerEmptyText}>
+                      No blocks in {selectedPhase.name}.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.blockContainer}>
+                    <ScrollView
+                      style={{ maxHeight: 200 }}
+                      showsVerticalScrollIndicator
+                      nestedScrollEnabled
+                    >
+                      {phaseBlocks.map((block) => (
+                        <TouchableOpacity
+                          key={block.id}
+                          style={[
+                            styles.blockItem,
+                            selectedArea?.id === block.id &&
+                              styles.blockItemActive,
+                          ]}
+                          onPress={() => setSelectedArea(block)}
+                        >
+                          <Text
+                            style={[
+                              styles.blockText,
+                              selectedArea?.id === block.id &&
+                                styles.blockTextActive,
+                            ]}
+                          >
+                            {block.name}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
+              </>
+            )}
+
+            {/* Asset / Equipment (from CanopyNet) */}
             <Text style={styles.label}>Asset / Equipment </Text>
-            <View style={styles.verticalOptionsContainer}>
-              {assets.map((asset) => (
-                <TouchableOpacity
-                  key={asset.id}
-                  style={[
-                    styles.optionButton,
-                    selectedAsset?.id === asset.id && styles.optionButtonActive,
-                  ]}
-                  onPress={() => setSelectedAsset(asset)}
-                >
-                  <Text
+            {canopyAssetsLoading ? (
+              <View style={styles.workerLoadingBox}>
+                <ActivityIndicator size="small" color="#2E7D32" />
+                <Text style={styles.workerLoadingText}>Loading equipment…</Text>
+              </View>
+            ) : assetOptions.length === 0 ? (
+              <View style={styles.workerEmptyBox}>
+                <Text style={styles.workerEmptyText}>
+                  No assets available. Check CanopyNet connection.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.verticalOptionsContainer}>
+                {assetOptions.map((asset) => (
+                  <TouchableOpacity
+                    key={asset.id}
                     style={[
-                      styles.optionText,
-                      selectedAsset?.id === asset.id && styles.optionTextActive,
+                      styles.optionButton,
+                      selectedAsset?.id === asset.id && styles.optionButtonActive,
                     ]}
+                    onPress={() => setSelectedAsset(asset)}
                   >
-                    {asset.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+                    <Text
+                      style={[
+                        styles.optionText,
+                        selectedAsset?.id === asset.id && styles.optionTextActive,
+                      ]}
+                    >
+                      {asset.name}
+                      {asset.type ? `  ·  ${asset.type}` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
 
             {/* Selected Asset Summary */}
             {selectedAsset && (

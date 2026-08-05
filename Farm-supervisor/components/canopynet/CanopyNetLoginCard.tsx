@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   StyleSheet,
   Text,
   TextInput,
@@ -9,6 +10,7 @@ import {
 } from 'react-native';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { CANOPYNET_LOGO } from '@/constants/canopynetBranding';
 import { useCanopyNetAuth } from '@/hooks/useCanopyNetAuth';
 
 type Props = {
@@ -68,6 +70,7 @@ export function CanopyNetLoginCard({ auth, onAuthChange }: Props) {
 
   return (
     <View style={styles.card}>
+      <Image source={CANOPYNET_LOGO} style={styles.brandLogo} resizeMode="contain" />
       <Text style={styles.title}>Sign in to CanopyNet</Text>
       <Text style={styles.subtitle}>
         Use your CanopyNet account to load workers, assets, tasks and other protected data.
@@ -119,6 +122,11 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     borderWidth: 1,
     borderColor: '#E0E0E0',
+  },
+  brandLogo: {
+    width: 150,
+    height: 28,
+    marginBottom: 10,
   },
   title: {
     fontSize: 16,
