@@ -15,8 +15,8 @@
       },
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://newbie-mice-funky-surprised.trycloudflare.com/api",
-        "EXPO_PUBLIC_SOCKET_URL": "https://newbie-mice-funky-surprised.trycloudflare.com"
+        "EXPO_PUBLIC_API_URL": "https://farm-supervisor-backend.onrender.com/api",
+        "EXPO_PUBLIC_SOCKET_URL": "https://farm-supervisor-backend.onrender.com"
       }
     },
     "production": {
@@ -25,8 +25,8 @@
       },
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://newbie-mice-funky-surprised.trycloudflare.com/api",
-        "EXPO_PUBLIC_SOCKET_URL": "https://newbie-mice-funky-surprised.trycloudflare.com"
+        "EXPO_PUBLIC_API_URL": "https://farm-supervisor-backend.onrender.com/api",
+        "EXPO_PUBLIC_SOCKET_URL": "https://farm-supervisor-backend.onrender.com"
       }
     }
   },
