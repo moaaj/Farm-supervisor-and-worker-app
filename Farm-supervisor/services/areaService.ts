@@ -35,6 +35,16 @@ export interface ApiResponse<T> {
   total?: number;
 }
 
+/** Read the backend's real error/message out of a failed response instead of a generic string. */
+async function errorFromResponse(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await parseApiJson<ApiResponse<unknown>>(response);
+    return new Error(body?.error || body?.message || fallback);
+  } catch {
+    return new Error(fallback);
+  }
+}
+
 const asString = (value: unknown, fallback = ''): string => {
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return String(value);
@@ -78,7 +88,7 @@ export const fetchAreas = async (params?: {
     const response = await fetch(url, { headers: await getAuthHeaders() });
 
     if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to fetch areas');
+      throw await errorFromResponse(response, 'Failed to fetch areas');
     }
 
     const result = await parseApiJson<ApiResponse<Area[]>>(response);
@@ -101,10 +111,10 @@ export const fetchAreas = async (params?: {
 // GET area by ID
 export const fetchArea = async (id: number): Promise<ApiResponse<Area>> => {
   try {
-    const response = await fetch(`${AREAS_API}/${id}`);
+    const response = await fetch(`${AREAS_API}/${id}`, { headers: await getAuthHeaders() });
 
     if (!response.ok) {
-      throw new Error('Failed to fetch area');
+      throw await errorFromResponse(response, 'Failed to fetch area');
     }
 
     const result = await response.json();
@@ -126,14 +136,12 @@ export const createArea = async (payload: CreateAreaPayload): Promise<ApiRespons
   try {
     const response = await fetch(AREAS_API, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: await getAuthHeaders(),
       body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
-      throw new Error('Failed to create area');
+      throw await errorFromResponse(response, 'Failed to create area');
     }
 
     const result = await response.json();
@@ -155,14 +163,12 @@ export const updateArea = async (id: number, payload: UpdateAreaPayload): Promis
   try {
     const response = await fetch(`${AREAS_API}/${id}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: await getAuthHeaders(),
       body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
-      throw new Error('Failed to update area');
+      throw await errorFromResponse(response, 'Failed to update area');
     }
 
     const result = await response.json();
@@ -184,10 +190,11 @@ export const deleteArea = async (id: number): Promise<ApiResponse<void>> => {
   try {
     const response = await fetch(`${AREAS_API}/${id}`, {
       method: 'DELETE',
+      headers: await getAuthHeaders(),
     });
 
     if (!response.ok) {
-      throw new Error('Failed to delete area');
+      throw await errorFromResponse(response, 'Failed to delete area');
     }
 
     return await response.json();

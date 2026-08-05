@@ -62,6 +62,14 @@ export interface DailyStats {
   aiVerifications: number;
 }
 
+export interface TaskNote {
+  id: string;
+  text: string;
+  progress: number;
+  timestamp: Date;
+  userName: string;
+}
+
 export interface Notification {
   id: string;
   type: 'task_assigned' | 'task_completed' | 'photo_verified' | 'reminder' | 'alert';

@@ -1,7 +1,6 @@
 import { useCreateTaskForm } from '@/hooks/useCreateTaskForm';
 import { useDeleteTask } from '@/hooks/useDeleteTask';
-import { useSocketAuthToken } from '@/hooks/useSocketAuthToken';
-import { useSupervisorTaskRealtime } from '@/hooks/useSupervisorTaskRealtime';
+import { useEndorseTask } from '@/hooks/useEndorseTask';
 import { useTasksScreenData } from '@/hooks/useTasksScreenData';
 import type { Task, Worker } from '@/services/taskService';
 import { selectTasks, useTaskStore } from '@/stores/taskStore';
@@ -10,15 +9,14 @@ import { useCallback, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 /**
- * Orchestrates supervisor tasks tab: store, REST data, realtime, filters, create/delete flows.
+ * Orchestrates supervisor tasks tab: store, REST data, filters, create/delete flows.
+ * Data freshness comes from useTasksScreenData's focus-effect refetch — there is no
+ * realtime channel (CanopyNet has no push/websocket API).
  */
 export function useSupervisorTasksScreen() {
-  const socketToken = useSocketAuthToken();
-  useSupervisorTaskRealtime(socketToken);
-
   const tasks = useTaskStore(useShallow(selectTasks));
   const screenData = useTasksScreenData();
-  const { workers, assets } = screenData;
+  const { workers } = screenData;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('All');
@@ -26,11 +24,11 @@ export function useSupervisorTasksScreen() {
 
   const createForm = useCreateTaskForm({
     workers,
-    assets,
     showCreateModal,
   });
 
   const deleteFlow = useDeleteTask();
+  const endorseFlow = useEndorseTask();
 
   const filteredTasks = useMemo(
     () => filterTasks(tasks, searchQuery, selectedFilter),
@@ -84,6 +82,7 @@ export function useSupervisorTasksScreen() {
     closeCreateModal,
     ...screenData,
     ...deleteFlow,
+    ...endorseFlow,
   };
 }
 

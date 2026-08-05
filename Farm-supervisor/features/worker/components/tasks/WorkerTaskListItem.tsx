@@ -16,7 +16,6 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface WorkerTaskListItemProps {
   task: Task;
-  photoCount: number;
   colors: {
     text: string;
     textSecondary: string;
@@ -27,7 +26,7 @@ interface WorkerTaskListItemProps {
   };
 }
 
-export function WorkerTaskListItem({ task, photoCount, colors }: WorkerTaskListItemProps) {
+export function WorkerTaskListItem({ task, colors }: WorkerTaskListItemProps) {
   return (
     <Card
       variant="elevated"
@@ -73,10 +72,6 @@ export function WorkerTaskListItem({ task, photoCount, colors }: WorkerTaskListI
           <Text style={[styles.metaText, { color: colors.textSecondary }]}>
             Assigned: {formatAssignedTime(task.createdAt)}
           </Text>
-        </View>
-        <View style={styles.metaItem}>
-          <IconSymbol name="camera.fill" size={16} color={colors.textMuted} />
-          <Text style={[styles.metaText, { color: colors.textSecondary }]}>{photoCount}</Text>
         </View>
       </View>
 

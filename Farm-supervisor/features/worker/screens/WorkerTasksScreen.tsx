@@ -12,7 +12,6 @@ import {
   Spacing,
 } from "@/features/worker/constants/theme";
 import { useColorScheme } from "@/features/worker/hooks/use-color-scheme";
-import { usePhotoSubmissionCounts } from "@/features/worker/hooks/usePhotoSubmissionCounts";
 import { useWorkerTasksScreen } from "@/features/worker/hooks/useWorkerTasksScreen";
 import { Task } from "@/features/worker/types";
 import {
@@ -20,7 +19,6 @@ import {
   filterWorkerTasks,
   TASK_STATUS_FILTERS,
 } from "@/features/worker/utils/taskListFilters";
-import { useFocusEffect } from "expo-router";
 import React, { useCallback, useMemo } from "react";
 import {
   FlatList,
@@ -48,18 +46,7 @@ export default function TasksScreen() {
     refreshing,
     jobsError,
     onRefresh,
-    connectionStatus,
-    connectionError,
-    clearError,
   } = useWorkerTasksScreen();
-
-  const { photoCounts, loadPhotoCounts } = usePhotoSubmissionCounts();
-
-  useFocusEffect(
-    useCallback(() => {
-      void loadPhotoCounts();
-    }, [loadPhotoCounts]),
-  );
 
   const filteredTasks = useMemo(
     () => filterWorkerTasks(allTasks, searchQuery, activeFilter),
@@ -69,61 +56,12 @@ export default function TasksScreen() {
   const stats = useMemo(() => computeTaskStats(allTasks), [allTasks]);
 
   const renderTaskItem = useCallback(
-    ({ item: task }: { item: Task }) => (
-      <WorkerTaskListItem
-        task={task}
-        photoCount={photoCounts[task.id] ?? 0}
-        colors={colors}
-      />
-    ),
-    [colors, photoCounts],
+    ({ item: task }: { item: Task }) => <WorkerTaskListItem task={task} colors={colors} />,
+    [colors],
   );
 
   return (
     <View style={[styles.container, { paddingTop: 10 }]}>
-      {connectionStatus !== "disconnected" && (
-        <View
-          style={[
-            styles.connectionBar,
-            {
-              backgroundColor:
-                connectionStatus === "connected"
-                  ? colors.successLight
-                  : connectionStatus === "error"
-                    ? colors.errorLight
-                    : colors.infoLight,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.connectionText,
-              {
-                color:
-                  connectionStatus === "connected"
-                    ? colors.success
-                    : connectionStatus === "error"
-                      ? colors.error
-                      : colors.info,
-              },
-            ]}
-          >
-            {connectionStatus === "connecting" && "Connecting…"}
-            {connectionStatus === "connected" &&
-              "Live: new tasks will appear here"}
-            {connectionStatus === "error" &&
-              (connectionError || "Connection issue")}
-          </Text>
-          {connectionError && (
-            <TouchableOpacity onPress={clearError} hitSlop={8}>
-              <Text style={[styles.dismissText, { color: colors.textMuted }]}>
-                Dismiss
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
       {jobsError && (
         <View
           style={[styles.connectionBar, { backgroundColor: colors.errorLight }]}

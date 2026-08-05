@@ -1,7 +1,7 @@
 ﻿import { IconSymbol } from '@/components/ui/icon-symbol';
 import { TASK_SUBTYPES, TASK_TYPES } from '@/constants/taskForm';
 import type { useCreateTaskForm } from '@/hooks/useCreateTaskForm';
-import type { Asset, Worker } from '@/services/taskService';
+import type { Worker } from '@/services/taskService';
 import { getPriorityColor } from '@/utils/taskFilters';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import React from 'react';
@@ -23,7 +23,6 @@ interface CreateTaskModalProps {
   visible: boolean;
   modalHorizontalPadding: number;
   workers: Worker[];
-  assets: Asset[];
   workersError: string | null;
   form: CreateTaskForm;
   onClose: () => void;
@@ -34,7 +33,6 @@ export function CreateTaskModal({
   visible,
   modalHorizontalPadding,
   workers,
-  assets,
   workersError,
   form,
   onClose,
@@ -50,10 +48,7 @@ export function CreateTaskModal({
     phasesLoading,
     phaseBlocks,
     selectedPhase,
-    canopyAssets,
-    canopyAssetsLoading,
     selectedArea,
-    selectedAsset,
     recommendedWorkers,
     recommendedWorkersLoading,
     selectedWorkers,
@@ -64,7 +59,6 @@ export function CreateTaskModal({
     setStartDate,
     setEndDate,
     setSelectedArea,
-    setSelectedAsset,
     setShowStartDatePicker,
     setShowEndDatePicker,
     handleSelectPhase,
@@ -75,9 +69,6 @@ export function CreateTaskModal({
 
   const isWorkerSelected = (worker: Worker) =>
     selectedWorkers.some((w) => w.id === worker.id);
-
-  // Prefer CanopyNet assets; fall back to the farm asset list if unavailable.
-  const assetOptions = canopyAssets.length > 0 ? canopyAssets : assets;
 
   return (<Modal visible={visible} animationType="slide">
         <SafeAreaView style={styles.modalContainer}>
@@ -538,54 +529,6 @@ export function CreateTaskModal({
                   </View>
                 )}
               </>
-            )}
-
-            {/* Asset / Equipment (from CanopyNet) */}
-            <Text style={styles.label}>Asset / Equipment </Text>
-            {canopyAssetsLoading ? (
-              <View style={styles.workerLoadingBox}>
-                <ActivityIndicator size="small" color="#2E7D32" />
-                <Text style={styles.workerLoadingText}>Loading equipment…</Text>
-              </View>
-            ) : assetOptions.length === 0 ? (
-              <View style={styles.workerEmptyBox}>
-                <Text style={styles.workerEmptyText}>
-                  No assets available. Check CanopyNet connection.
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.verticalOptionsContainer}>
-                {assetOptions.map((asset) => (
-                  <TouchableOpacity
-                    key={asset.id}
-                    style={[
-                      styles.optionButton,
-                      selectedAsset?.id === asset.id && styles.optionButtonActive,
-                    ]}
-                    onPress={() => setSelectedAsset(asset)}
-                  >
-                    <Text
-                      style={[
-                        styles.optionText,
-                        selectedAsset?.id === asset.id && styles.optionTextActive,
-                      ]}
-                    >
-                      {asset.name}
-                      {asset.type ? `  ·  ${asset.type}` : ''}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-
-            {/* Selected Asset Summary */}
-            {selectedAsset && (
-              <View style={styles.summaryBox}>
-                <IconSymbol name="wrench.fill" size={16} color="#2E7D32" />
-                <Text style={styles.summaryText}>
-                  Using: {selectedAsset.name}
-                </Text>
-              </View>
             )}
 
             {/* Create Button */}

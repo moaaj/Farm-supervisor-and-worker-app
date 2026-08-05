@@ -54,5 +54,12 @@ async function verifyDatabaseConnection(retries = 5) {
 
 pool.verifyConnection = verifyDatabaseConnection;
 
+// Consumers (server bootstrap, background workers) use this flag to decide
+// whether Postgres should be touched at all, instead of relying on a query
+// failing at runtime. The `Pool` constructor never connects eagerly, so
+// requiring this module is always safe even when Postgres is not configured
+// or unreachable — only `pool.query()`/`pool.connect()` calls will fail.
+pool.isConfigured = hasDatabaseUrl;
+
 module.exports = pool;
 

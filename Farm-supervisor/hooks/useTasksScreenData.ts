@@ -1,24 +1,18 @@
 import {
-  fetchAreas,
-  fetchAssets,
   fetchRecommendedWorkers,
   fetchWorkers,
-  type Area,
-  type Asset,
   type Worker,
 } from '@/services/taskService';
 import { useTaskStore } from '@/stores/taskStore';
 import { buildPageRecommendedWorkers } from '@/utils/workerRecommendations';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 export function useTasksScreenData() {
   const fetchTasksSafe = useTaskStore((state) => state.fetchTasksSafe);
   const tasksLoading = useTaskStore((state) => state.loading);
 
   const [workers, setWorkers] = useState<Worker[]>([]);
-  const [areas, setAreas] = useState<Area[]>([]);
-  const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [screenError, setScreenError] = useState<string | null>(null);
@@ -30,19 +24,7 @@ export function useTasksScreenData() {
   const loadData = useCallback(async () => {
     try {
       setScreenError(null);
-      const [, areasRes, assetsRes, workersRes] = await Promise.all([
-        fetchTasksSafe(),
-        fetchAreas(),
-        fetchAssets(),
-        fetchWorkers(),
-      ]);
-
-      if (areasRes.success && areasRes.data) {
-        setAreas(areasRes.data);
-      }
-      if (assetsRes.success && assetsRes.data) {
-        setAssets(assetsRes.data);
-      }
+      const [, workersRes] = await Promise.all([fetchTasksSafe(), fetchWorkers()]);
 
       const allWorkers =
         workersRes.success && workersRes.data ? workersRes.data : [];
@@ -66,10 +48,6 @@ export function useTasksScreenData() {
     }
   }, [fetchTasksSafe]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
   useFocusEffect(
     useCallback(() => {
       loadData();
@@ -86,8 +64,6 @@ export function useTasksScreenData() {
 
   return {
     workers,
-    areas,
-    assets,
     loading,
     refreshing,
     screenError,

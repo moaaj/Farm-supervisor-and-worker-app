@@ -64,7 +64,3 @@ export function notesStorageKey(taskId: string) {
 export function progressStorageKey(taskId: string) {
   return `task_progress_${taskId}`;
 }
-
-export function photosSyncKey(taskId: string) {
-  return `task_photos_synced_${taskId}`;
-}

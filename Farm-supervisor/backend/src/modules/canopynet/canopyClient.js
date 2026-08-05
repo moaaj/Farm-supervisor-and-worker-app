@@ -6,6 +6,16 @@ const {
 const CANOPY_BASE_URL =
   process.env.CANOPYNET_BASE_URL || "https://testcanopynet.bijokdev.com";
 
+// Same bounded-timeout + single-retry treatment as canopy/canopyDirect.client.js,
+// so a slow/transient CanopyNet hiccup on phases/blocks doesn't hang the request
+// or surface as an unbounded "Failed to fetch".
+const REQUEST_TIMEOUT_MS = 8000;
+const RETRYABLE_STATUSES = new Set([502, 503, 504]);
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function parseResponseBody(response) {
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
@@ -58,7 +68,7 @@ function extractErrorMessage(payload, status) {
  * @param {string} path
  * @param {import('express').Request} incomingReq
  * @param {unknown} [body]
- * @param {{ isRetry?: boolean }} [options]
+ * @param {{ isRetry?: boolean, isTransientRetry?: boolean }} [options]
  */
 async function canopyRequest(method, path, incomingReq, body, options = {}) {
   const url = `${CANOPY_BASE_URL}${path}`;
@@ -80,17 +90,35 @@ async function canopyRequest(method, path, incomingReq, body, options = {}) {
     fetchOptions.body = JSON.stringify(body);
   }
 
+  const isIdempotent = method.toUpperCase() === "GET" || method.toUpperCase() === "HEAD";
+  const canRetryTransient = isIdempotent && !options.isTransientRetry;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  fetchOptions.signal = controller.signal;
+
   let response;
   try {
     response = await fetch(url, fetchOptions);
-  } catch {
-    throw { status: 502, message: "CanopyNet unreachable" };
+  } catch (err) {
+    if (canRetryTransient) {
+      await sleep(300);
+      return canopyRequest(method, path, incomingReq, body, { ...options, isTransientRetry: true });
+    }
+    const timedOut = err?.name === "AbortError";
+    throw { status: 502, message: timedOut ? "CanopyNet request timed out" : "CanopyNet unreachable" };
+  } finally {
+    clearTimeout(timer);
   }
 
   const payload = await parseResponseBody(response);
 
   if (isHtmlPayload(payload)) {
     const status = response.status === 200 ? 404 : response.status;
+    if (canRetryTransient && RETRYABLE_STATUSES.has(status)) {
+      await sleep(300);
+      return canopyRequest(method, path, incomingReq, body, { ...options, isTransientRetry: true });
+    }
     throw {
       status,
       message: htmlErrorMessage(status),
@@ -99,10 +127,14 @@ async function canopyRequest(method, path, incomingReq, body, options = {}) {
 
   if (response.status === 401 && !options.isRetry) {
     invalidateCanopyToken();
-    return canopyRequest(method, path, incomingReq, body, { isRetry: true });
+    return canopyRequest(method, path, incomingReq, body, { ...options, isRetry: true });
   }
 
   if (!response.ok) {
+    if (canRetryTransient && RETRYABLE_STATUSES.has(response.status)) {
+      await sleep(300);
+      return canopyRequest(method, path, incomingReq, body, { ...options, isTransientRetry: true });
+    }
     throw {
       status: response.status,
       message: extractErrorMessage(payload, response.status),

@@ -15,7 +15,6 @@ const cacheService = require("./src/infra/cache/cache.service");
 const aiService = require("./src/modules/ai/ai.service");
 const { registerPhotoProcessingWorker } = require("./src/modules/tasks/photo-processing.worker");
 const featureFlags = require("./src/infra/feature-flags/feature-flags.service");
-const { withFeatureFlag } = require("./src/middleware/feature-flag");
 const { mountVersionedApi, createVersionRouter } = require("./src/api/versioning");
 const requestContext = require("./src/middleware/request-context");
 const requestLogger = require("./src/middleware/request-logger");
@@ -75,88 +74,50 @@ app.use(requestTimeout());
 app.use(requestLogger);
 
 // Import routes
-const dashboardRoutes = require("./routes/dashboard");
-const tasksRoutes = require("./routes/tasks");
-const authRoutes = require("./routes/auth");
-const { createUsersRouter } = require("./routes/users");
-const workersRoutes = require("./routes/workers");
-const assetsRoutes = require("./routes/assets");
-const areasRoutes = require("./routes/areas");
-const aiChatRoutes = require("./routes/ai-chat");
+// NOTE: Per product decision, the app now ONLY calls the real CanopyNet API
+// (https://testcanopynet.bijokdev.com) for auth/tasks/workers/areas/phases/
+// blocks/attendance. The legacy Postgres-backed routers below are kept in
+// the repo (unmounted) for reference but are no longer wired up.
+// const tasksRoutes = require("./routes/tasks");
+// const authRoutes = require("./routes/auth");
+// const { createUsersRouter } = require("./routes/users");
+// const workersRoutes = require("./routes/workers");
+// const assetsRoutes = require("./routes/assets");
+// const areasRoutes = require("./routes/areas");
+// const aiChatRoutes = require("./routes/ai-chat");
+// const dashboardRoutes = require("./routes/dashboard");
 const recommendWorkersRoutes = require("./routes/recommend-workers");
 const tasksDomainRoutes = require("./src/modules/tasks/tasks.route");
 const aiDomainRoutes = require("./src/modules/ai/ai.route");
 const workersDomainRoutes = require("./src/modules/workers/workers.route");
 const canopynetRoutes = require("./src/modules/canopynet/canopynet.route");
-
-const usersRouter = createUsersRouter();
+const canopyAuthRoutes = require("./src/modules/canopy/canopyAuth.route");
+const canopyTasksRoutes = require("./src/modules/canopy/canopyTasks.route");
+const canopyWorkersRoutes = require("./src/modules/canopy/canopyWorkers.route");
+const canopyAreasRoutes = require("./src/modules/canopy/canopyAreas.route");
+const canopyAttendanceRoutes = require("./src/modules/canopy/canopyAttendance.route");
+const canopyTaskWorkersRoutes = require("./src/modules/canopy/canopyTaskWorkers.route");
 
 function buildApiRouters() {
-  // Legacy router keeps current paths intact for old mobile app builds.
-  const legacyRouter = createVersionRouter([
-    { path: "/dashboard", router: dashboardRoutes },
-    { path: "/tasks", router: tasksRoutes },
-    { path: "/auth", router: authRoutes },
-    { path: "/supervisor", router: authRoutes },
-    { path: "/users", router: usersRouter },
-    { path: "/workers", router: workersRoutes },
-    { path: "/assets", router: assetsRoutes },
-    { path: "/areas", router: areasRoutes },
-    { path: "/ai-chat", router: aiChatRoutes },
+  // Every version now maps 1:1 onto the approved CanopyNet-backed surface.
+  const canopyBackedRoutes = [
+    { path: "/tasks", router: canopyTasksRoutes },
+    { path: "/auth", router: canopyAuthRoutes },
+    { path: "/supervisor", router: canopyAuthRoutes },
+    { path: "/workers", router: canopyWorkersRoutes },
+    { path: "/areas", router: canopyAreasRoutes },
+    { path: "/attendance", router: canopyAttendanceRoutes },
+    { path: "/task-workers", router: canopyTaskWorkersRoutes },
     { path: "/recommend-workers", router: recommendWorkersRoutes },
     { path: "/domain/tasks", router: tasksDomainRoutes },
     { path: "/domain/ai", router: aiDomainRoutes },
     { path: "/domain/workers", router: workersDomainRoutes },
     { path: "/canopynet", router: canopynetRoutes },
-  ]);
+  ];
 
-  // v1 mirrors legacy behavior.
-  const v1Router = createVersionRouter([
-    { path: "/dashboard", router: dashboardRoutes },
-    { path: "/tasks", router: tasksRoutes },
-    { path: "/auth", router: authRoutes },
-    { path: "/supervisor", router: authRoutes },
-    { path: "/users", router: usersRouter },
-    { path: "/workers", router: workersRoutes },
-    { path: "/assets", router: assetsRoutes },
-    { path: "/areas", router: areasRoutes },
-    { path: "/ai-chat", router: aiChatRoutes },
-    { path: "/recommend-workers", router: recommendWorkersRoutes },
-    { path: "/domain/tasks", router: tasksDomainRoutes },
-    { path: "/domain/ai", router: aiDomainRoutes },
-    { path: "/domain/workers", router: workersDomainRoutes },
-    { path: "/canopynet", router: canopynetRoutes },
-  ]);
-
-  // v2 can be gradually enabled by feature flags.
-  const v2Router = createVersionRouter([
-    { path: "/dashboard", router: dashboardRoutes },
-    { path: "/tasks", router: tasksRoutes },
-    { path: "/auth", router: authRoutes },
-    { path: "/supervisor", router: authRoutes },
-    { path: "/users", router: usersRouter },
-    { path: "/workers", router: workersRoutes },
-    { path: "/assets", router: assetsRoutes },
-    { path: "/areas", router: areasRoutes },
-    {
-      path: "/ai-chat",
-      router: express.Router().use(
-        "/",
-        withFeatureFlag("aiV2Responses", aiChatRoutes, aiChatRoutes),
-      ),
-    },
-    {
-      path: "/recommend-workers",
-      router: express.Router().use(
-        "/",
-        withFeatureFlag("workerRecommendationsV2", recommendWorkersRoutes, recommendWorkersRoutes),
-      ),
-    },
-    { path: "/domain/tasks", router: tasksDomainRoutes },
-    { path: "/domain/ai", router: aiDomainRoutes },
-    { path: "/domain/workers", router: workersDomainRoutes },
-    { path: "/canopynet", router: canopynetRoutes },
-  ]);
+  const legacyRouter = createVersionRouter(canopyBackedRoutes);
+  const v1Router = createVersionRouter(canopyBackedRoutes);
+  const v2Router = createVersionRouter(canopyBackedRoutes);
   return { legacyRouter, v1Router, v2Router };
 }
 
@@ -178,10 +139,9 @@ app.get("/api", (_req, res) => {
       auth: "/api/auth/login",
       tasks: "/api/tasks",
       workers: "/api/workers",
-      assets: "/api/assets",
       areas: "/api/areas",
-      dashboard: "/api/dashboard",
-      canopynet: "/api/canopynet",
+      attendance: "/api/attendance",
+      canopynet: "/api/canopynet (phases/blocks only)",
     },
   });
 });
@@ -251,6 +211,20 @@ app.get(["/ready", "/api/ready"], async (_req, res) => {
       timestamp: new Date().toISOString(),
     });
   }
+  // This app can run in a pure CanopyNet-API-proxy mode with no Postgres
+  // provisioned at all. In that mode "no DB" is an expected, healthy state
+  // rather than a readiness failure, so we report it distinctly instead of
+  // attempting (and failing) a query against a database that was never
+  // configured.
+  if (!pool.isConfigured) {
+    return res.json({
+      status: "ready",
+      db: "not_configured",
+      cache: cacheService.getCacheHealth(),
+      queue: queueService.getQueueStats(),
+      timestamp: new Date().toISOString(),
+    });
+  }
   try {
     await pool.query("SELECT 1");
     const cache = cacheService.getCacheHealth();
@@ -293,17 +267,30 @@ async function startServer() {
     });
     process.exit(1);
   }
-  try {
-    if (typeof pool.verifyConnection === "function") {
-      await pool.verifyConnection(Number(process.env.DB_CONNECT_RETRIES || 5));
-    } else {
-      await pool.query("SELECT 1");
-    }
-  } catch (error) {
-    logger.error("db_bootstrap_connection_failed", {
-      error: error?.message || "unknown",
+  // Postgres is optional: the app can run purely as a CanopyNet API proxy
+  // (see src/modules/canopy/*.route.js) with no database provisioned at all.
+  // Only attempt/require a DB connection when DATABASE_URL is actually set;
+  // otherwise boot straight into API-only mode. If a DB URL IS configured
+  // but unreachable, warn and continue rather than exit(1) — CanopyNet-backed
+  // routes must keep working even if Postgres is temporarily/permanently down.
+  if (!pool.isConfigured) {
+    logger.warn("db_unavailable_running_in_api_only_mode", {
+      message:
+        "DATABASE_URL not set; booting without Postgres. Only CanopyNet-backed API routes are supported in this mode.",
     });
-    process.exit(1);
+  } else {
+    try {
+      if (typeof pool.verifyConnection === "function") {
+        await pool.verifyConnection(Number(process.env.DB_CONNECT_RETRIES || 5));
+      } else {
+        await pool.query("SELECT 1");
+      }
+    } catch (error) {
+      logger.warn("db_unavailable_running_in_api_only_mode", {
+        error: error?.message || "unknown",
+        message: "Postgres configured but unreachable; continuing boot in API-only mode.",
+      });
+    }
   }
 
   // Start server (http + Socket.IO)

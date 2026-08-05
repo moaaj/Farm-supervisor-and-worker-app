@@ -6,17 +6,14 @@ import {
   jobRowToTask,
   useTaskStore,
 } from '@/features/worker/stores/taskStore';
-import type { TaskNote, WorkPhotoSubmission } from '@/features/worker/types/photoSubmission';
-import { Task } from '@/features/worker/types';
+import { Task, TaskNote } from '@/features/worker/types';
 import {
   loadTaskNotes,
   loadTaskProgress,
-  loadWorkPhotosForTask,
   saveTaskNotes,
   saveTaskProgress,
-  syncPhotosToBackend,
 } from '@/features/worker/utils/photoStorage';
-import { useFocusEffect, useNavigation } from 'expo-router';
+import { useNavigation } from 'expo-router';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Platform } from 'react-native';
@@ -59,7 +56,6 @@ export function useTaskDetail(taskId: string | undefined) {
   const [notes, setNotes] = useState('');
   const [taskNotes, setTaskNotes] = useState<TaskNote[]>([]);
   const [taskStatus, setTaskStatus] = useState('in_progress');
-  const [workPhotos, setWorkPhotos] = useState<WorkPhotoSubmission[]>([]);
 
   useEffect(() => {
     if (!taskId) return;
@@ -103,28 +99,6 @@ export function useTaskDetail(taskId: string | undefined) {
     if (task) void loadSavedData();
   }, [taskId, task?.id, loadSavedData]);
 
-  const loadWorkPhotos = useCallback(async () => {
-    if (!taskId) return;
-    try {
-      const taskPhotos = await loadWorkPhotosForTask(taskId);
-      setWorkPhotos(taskPhotos);
-      await syncPhotosToBackend(
-        taskId,
-        taskPhotos,
-        user?.id,
-        user?.name ?? '',
-      );
-    } catch {
-      setWorkPhotos([]);
-    }
-  }, [taskId, user?.id, user?.name]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void loadWorkPhotos();
-    }, [loadWorkPhotos]),
-  );
-
   const handleGoBack = useCallback(() => {
     if (navigation.canGoBack()) {
       router.back();
@@ -137,7 +111,6 @@ export function useTaskDetail(taskId: string | undefined) {
     async (status: string, progress: number) => {
       if (!taskId || !token || token === 'demo_token') return;
       if (!user?.id) {
-        console.log('Skipping status sync: no worker id on session');
         return;
       }
       let previous: Task | null = null;
@@ -190,7 +163,7 @@ export function useTaskDetail(taskId: string | undefined) {
         }
       } catch (error) {
         rollbackTaskUpdate(String(taskId), previous);
-        console.log('Error syncing status to backend:', error);
+        console.error('Error syncing status to backend:', error);
       }
     },
     [taskId, token, user?.id, updateTaskOptimistic, upsertTask, rollbackTaskUpdate],
@@ -370,7 +343,6 @@ export function useTaskDetail(taskId: string | undefined) {
     currentProgress,
     setCurrentProgress,
     taskNotes,
-    workPhotos,
     isUpdating,
     showProgressModal,
     setShowProgressModal,

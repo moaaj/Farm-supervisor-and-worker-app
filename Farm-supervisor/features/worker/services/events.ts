@@ -15,11 +15,6 @@ class TaskEvents {
   }
 
   emit(event: string, payload: Task) {
-    // debug
-    try {
-      // eslint-disable-next-line no-console
-      console.debug("[taskEvents] emit", event, payload?.id);
-    } catch (e) {}
     const set = this.handlers[event];
     if (!set) return;
     for (const cb of Array.from(set)) cb(payload);

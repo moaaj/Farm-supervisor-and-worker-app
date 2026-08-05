@@ -3,10 +3,10 @@ import React, { useMemo } from 'react';
 import { Alert, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AIChatButton } from '@/components/AIChatButton';
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { BorderRadius, Colors } from '@/constants/theme';
+import { isTabAllowed } from '@/constants/rbac';
 import { useAuth } from '@/contexts/AuthContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useResponsiveWindow } from '@/hooks/use-responsive-window';
@@ -17,7 +17,8 @@ export default function TabLayout() {
   const responsive = useResponsiveWindow();
   const colorScheme = useColorScheme() ?? 'light';
   const colors = Colors[colorScheme];
-  const { logout, user } = useAuth();
+  const { logout, user, role } = useAuth();
+  const isWorker = role === 'worker';
 
   const tabBarMetrics = useMemo(() => {
     const landscape = responsive.isLandscape;
@@ -168,11 +169,11 @@ export default function TabLayout() {
           },
         }}
       >
-        {/* Dashboard */}
+        {/* Dashboard / Home */}
         <Tabs.Screen
           name="index"
           options={{
-            title: 'Dashboard',
+            title: isWorker ? 'Home' : 'Dashboard',
             headerShown: false,
             tabBarIcon: ({ color, focused }) => (
               <View
@@ -187,34 +188,12 @@ export default function TabLayout() {
           }}
         />
 
-        {/* CanopyNet IoT — second tab for visibility */}
-        <Tabs.Screen
-          name="canopynet"
-          options={{
-            title: 'IoT',
-            headerShown: false,
-            tabBarIcon: ({ color, focused }) => (
-              <View
-                style={[
-                  styles.iconContainer,
-                  focused && { backgroundColor: colors.primary, transform: [{ scale: 1.05 }] },
-                ]}
-              >
-                <IconSymbol
-                  size={22}
-                  name="sensors"
-                  color={focused ? '#FFFFFF' : color}
-                />
-              </View>
-            ),
-          }}
-        />
-
-        {/* Tasks */}
+        {/* Tasks — shared route, role-branched screen */}
         <Tabs.Screen
           name="tasks"
           options={{
             title: 'Tasks',
+            headerShown: !isWorker,
             tabBarIcon: ({ color, focused }) => (
               <View
                 style={[
@@ -228,11 +207,12 @@ export default function TabLayout() {
           }}
         />
 
-        {/* Workers */}
+        {/* Workers — supervisor only */}
         <Tabs.Screen
           name="workers"
           options={{
             title: 'Workers',
+            href: isTabAllowed(role, 'workers') ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <View
                 style={[
@@ -246,11 +226,12 @@ export default function TabLayout() {
           }}
         />
 
-        {/* Assets */}
+        {/* Areas — supervisor only */}
         <Tabs.Screen
-          name="assets"
+          name="areas"
           options={{
-            title: 'Assets',
+            title: 'Areas',
+            href: isTabAllowed(role, 'areas') ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <View
                 style={[
@@ -258,17 +239,19 @@ export default function TabLayout() {
                   focused && { backgroundColor: colors.primary, transform: [{ scale: 1.05 }] },
                 ]}
               >
-                <IconSymbol size={24} name="wrench.and.screwdriver.fill" color={focused ? '#FFFFFF' : color} />
+                <IconSymbol size={24} name="map.fill" color={focused ? '#FFFFFF' : color} />
               </View>
             ),
           }}
         />
 
-        {/* Areas */}
+        {/* Map — worker only */}
         <Tabs.Screen
-          name="areas"
+          name="map"
           options={{
-            title: 'Areas',
+            title: 'Map',
+            headerShown: false,
+            href: isTabAllowed(role, 'map') ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <View
                 style={[
@@ -300,9 +283,6 @@ export default function TabLayout() {
           }}
         />
       </Tabs>
-      
-      {/* AI Chat Floating Button */}
-      <AIChatButton showTooltip={true} />
     </View>
   );
 }

@@ -23,16 +23,6 @@ export interface Worker {
   lastActive?: string;
 }
 
-export interface CreateWorkerPayload {
-  name: string;
-  email: string;
-  phone?: string;
-  position?: string;
-  skills?: string;
-  location?: string;
-  remarks?: string;
-}
-
 export interface UpdateWorkerPayload {
   name?: string;
   email?: string;
@@ -88,28 +78,64 @@ export interface RecommendationFeedbackPayload {
   note?: string;
 }
 
+/** Read the backend's real error/message out of a failed response instead of a generic string. */
+async function errorFromResponse(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await parseApiJson<ApiResponse<unknown>>(response);
+    return new Error(body?.error || body?.message || fallback);
+  } catch {
+    return new Error(fallback);
+  }
+}
+
+/** Map a real CanopyNet worker object into the app's existing Worker shape. */
+function fromCanopyWorker(w: any): Worker {
+  return {
+    id: Number(w?.id),
+    name: String(w?.name || ''),
+    email: String(w?.email || ''),
+    phone: String(w?.phone || ''),
+    position: String(w?.position || w?.workDivision || ''),
+    skills: w?.workDivision ? [String(w.workDivision)] : [],
+    location: w?.blockNo != null ? `Block ${w.blockNo}` : '',
+    remarks: '',
+    status: String(w?.status || 'Active'),
+    availability: String(w?.status || 'Active') === 'Active' ? 'Available' : String(w?.status || ''),
+    hoursWorked: 0,
+    tasksCompleted: 0,
+    currentTasks: Number.isFinite(Number(w?.taskNo)) ? Number(w.taskNo) : 0,
+    joinDate: '',
+    rating: 0,
+    lastActive: w?.lastUpdate || undefined,
+  };
+}
+
 // GET all workers
 export const fetchWorkers = async (params?: {
   status?: string;
   availability?: string;
   location?: string;
+  role?: string;
 }): Promise<ApiResponse<Worker[]>> => {
   try {
-    const queryParams = new URLSearchParams();
-    // Explicit role filter to prevent supervisor accounts from leaking into worker list.
-    queryParams.append('role', 'worker');
-    if (params?.status) queryParams.append('status', params.status);
-    if (params?.availability) queryParams.append('availability', params.availability);
-    if (params?.location) queryParams.append('location', params.location);
-
-    const url = queryParams.toString() ? `${WORKERS_API}?${queryParams}` : WORKERS_API;
-    const response = await fetch(url);
+    const response = await fetch(WORKERS_API, { headers: await getAuthHeaders() });
 
     if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to fetch workers');
+      throw await errorFromResponse(response, 'Failed to fetch workers');
     }
 
-    return await parseApiJson(response);
+    const result = await parseApiJson<ApiResponse<any[]>>(response);
+    let raw = Array.isArray(result?.data) ? result.data : [];
+
+    // CanopyNet's /api/workers may include non-worker roles; filter client-side
+    // since the proxy passes the raw list through untouched.
+    const role = params?.role ?? 'worker';
+    if (role) {
+      raw = raw.filter((w) => !w?.role || String(w.role).toLowerCase().includes(role));
+    }
+
+    const workers = raw.map(fromCanopyWorker);
+    return { success: true, data: workers };
   } catch (error) {
     console.error('Fetch workers error:', error);
     return {
@@ -122,38 +148,17 @@ export const fetchWorkers = async (params?: {
 // GET worker by ID
 export const fetchWorker = async (id: number): Promise<ApiResponse<Worker>> => {
   try {
-    const response = await fetch(`${WORKERS_API}/${id}`);
+    const response = await fetch(`${WORKERS_API}/${id}`, { headers: await getAuthHeaders() });
 
     if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to fetch worker');
+      throw await errorFromResponse(response, 'Failed to fetch worker');
     }
 
-    return await parseApiJson(response);
+    const result = await parseApiJson<ApiResponse<any>>(response);
+    if (!result?.data) return { success: false, error: 'Worker not found' };
+    return { success: true, data: fromCanopyWorker(result.data) };
   } catch (error) {
     console.error('Fetch worker error:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
-};
-
-// CREATE worker
-export const createWorker = async (payload: CreateWorkerPayload): Promise<ApiResponse<Worker>> => {
-  try {
-    const response = await fetch(WORKERS_API, {
-      method: 'POST',
-      headers: await getAuthHeaders(),
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to create worker');
-    }
-
-    return await parseApiJson(response);
-  } catch (error) {
-    console.error('Create worker error:', error);
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error',
@@ -171,7 +176,7 @@ export const updateWorker = async (id: number, payload: UpdateWorkerPayload): Pr
     });
 
     if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to update worker');
+      throw await errorFromResponse(response, 'Failed to update worker');
     }
 
     return await parseApiJson(response);
@@ -193,7 +198,7 @@ export const deleteWorker = async (id: number): Promise<ApiResponse<void>> => {
     });
 
     if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to delete worker');
+      throw await errorFromResponse(response, 'Failed to delete worker');
     }
 
     return await parseApiJson(response);

@@ -27,11 +27,14 @@ type FieldKey =
   | 'confirmPassword'
   | 'supervisorId';
 
+type SignupRole = 'admin' | 'worker';
+
 export default function SignupScreen() {
   const responsive = useResponsiveWindow();
   const maxForm = Math.min(responsive.width, responsive.contentMaxWidth);
   const cardWidth = maxForm > 500 ? 420 : maxForm > 400 ? 380 : maxForm * 0.92;
 
+  const [role, setRole] = useState<SignupRole>('admin');
   const [formData, setFormData] = useState({
     fullName: '',
     email: '',
@@ -95,6 +98,7 @@ export default function SignupScreen() {
         username: normalizedUsername,
         password: formData.password,
         supervisorId: normalizedSupervisorId,
+        role: role === 'admin' ? 'supervisor' : 'worker',
       });
 
       if (response.success) {
@@ -142,6 +146,32 @@ export default function SignupScreen() {
         <View style={[styles.card, { width: cardWidth }]}>
           <Text style={styles.cardTitle}>Get started</Text>
           <Text style={styles.cardSubtitle}>Fill in your details</Text>
+
+          {/* Role toggle */}
+          <View style={styles.roleToggle}>
+            <TouchableOpacity
+              style={[styles.roleToggleBtn, role === 'admin' && styles.roleToggleBtnActive]}
+              onPress={() => setRole('admin')}
+              activeOpacity={0.9}
+            >
+              <Text
+                style={[styles.roleToggleText, role === 'admin' && styles.roleToggleTextActive]}
+              >
+                Admin / Manager
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.roleToggleBtn, role === 'worker' && styles.roleToggleBtnActive]}
+              onPress={() => setRole('worker')}
+              activeOpacity={0.9}
+            >
+              <Text
+                style={[styles.roleToggleText, role === 'worker' && styles.roleToggleTextActive]}
+              >
+                Worker
+              </Text>
+            </TouchableOpacity>
+          </View>
 
           {errorMessage ? (
             <View style={styles.errorBox}>
@@ -252,7 +282,9 @@ export default function SignupScreen() {
               style={styles.input}
               value={formData.supervisorId}
               onChangeText={(t) => handleInputChange('supervisorId', t)}
-              placeholder="Supervisor ID (e.g. ash123)"
+              placeholder={
+                role === 'admin' ? 'Supervisor ID (e.g. ash123)' : 'Employee ID (e.g. wrk123)'
+              }
               placeholderTextColor="#9E9E9E"
               autoCapitalize="characters"
               editable={!isLoading}
@@ -365,6 +397,37 @@ const styles = StyleSheet.create({
     color: '#757575',
     marginTop: 4,
     marginBottom: 18,
+  },
+  roleToggle: {
+    flexDirection: 'row',
+    backgroundColor: '#F0F2F0',
+    borderRadius: 14,
+    padding: 5,
+    marginBottom: 16,
+  },
+  roleToggleBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roleToggleBtnActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  roleToggleText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#8A94A6',
+  },
+  roleToggleTextActive: {
+    color: '#159B3C',
+    fontWeight: '700',
   },
   errorBox: {
     flexDirection: 'row',

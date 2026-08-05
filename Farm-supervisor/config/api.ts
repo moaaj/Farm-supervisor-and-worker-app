@@ -56,6 +56,18 @@ function isLikelyLocalHost(url: string): boolean {
   return /(localhost|127\.0\.0\.1|192\.168\.|10\.)/i.test(url);
 }
 
+/**
+ * Catches the unfilled `https://api.example.com` placeholder that ships in
+ * both PROD_FALLBACK_API and eas.json's preview/production env blocks. This
+ * domain is a valid-looking HTTPS URL (so it wouldn't match isLikelyLocalHost)
+ * but will never resolve to a real backend — without this check a release
+ * build shipped without a real EXPO_PUBLIC_API_URL fails silently as a
+ * generic "service unavailable" error instead of a configuration error.
+ */
+function isPlaceholderHost(url: string): boolean {
+  return /(^|\/\/)(api\.)?example\.com/i.test(url);
+}
+
 const envApi = normalizeApiUrl(process.env.EXPO_PUBLIC_API_URL || "");
 const envSocket = normalizeSocketUrl(process.env.EXPO_PUBLIC_SOCKET_URL || "");
 const fallbackApi = __DEV__ ? DEV_FALLBACK_API : PROD_FALLBACK_API;
@@ -65,12 +77,15 @@ export const API_BASE_URL = envApi || (__DEV__ ? DEV_INFERRED_API : "") || fallb
 export const SOCKET_URL =
   envSocket || normalizeSocketUrl(API_BASE_URL) || (__DEV__ ? DEV_INFERRED_SOCKET : "") || fallbackSocket;
 export const IS_RUNTIME_ENV_CONFIGURED = Boolean(envApi && envSocket);
-export const IS_RUNTIME_URL_SAFE_FOR_RELEASE = !isLikelyLocalHost(API_BASE_URL) && !isLikelyLocalHost(SOCKET_URL);
+const isUnsafeHost = (url: string) => isLikelyLocalHost(url) || isPlaceholderHost(url);
+export const IS_RUNTIME_URL_SAFE_FOR_RELEASE = !isUnsafeHost(API_BASE_URL) && !isUnsafeHost(SOCKET_URL);
 export const IS_RELEASE_CONFIG_WARNING = !__DEV__ && (!IS_RUNTIME_ENV_CONFIGURED || !IS_RUNTIME_URL_SAFE_FOR_RELEASE);
 
 const environmentName = __DEV__ ? "development" : "production";
 const genericHint = "Check your EXPO_PUBLIC_API_URL / EXPO_PUBLIC_SOCKET_URL and backend deployment.";
-const localHint = Platform.OS === "web"
+const localHint = isPlaceholderHost(API_BASE_URL) || isPlaceholderHost(SOCKET_URL)
+  ? "This build was not configured with a real backend URL."
+  : Platform.OS === "web"
   ? "Local backend URL detected in release configuration."
   : "Local network URL detected. Build with public HTTPS backend URLs.";
 
@@ -134,6 +149,11 @@ export const API_ENDPOINTS = {
 
 // Request timeout in milliseconds
 export const REQUEST_TIMEOUT = 10000;
+
+// Auth calls proxy through to CanopyNet's own login endpoint, which can
+// occasionally take several seconds — give it more headroom than a plain
+// data fetch so a slow-but-successful login doesn't get aborted client-side.
+export const AUTH_REQUEST_TIMEOUT = 20000;
 
 // Default headers for API requests
 export const DEFAULT_HEADERS = {

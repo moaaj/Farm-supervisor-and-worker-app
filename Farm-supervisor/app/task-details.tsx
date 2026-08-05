@@ -75,6 +75,7 @@ export default function TaskDetailsScreen() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
+      case 'Verified': return '#00897B';
       case 'Completed': return '#4CAF50';
       case 'In Progress': return '#2196F3';
       case 'Pending': return '#FF9800';
@@ -141,6 +142,74 @@ export default function TaskDetailsScreen() {
 
   const handleAddNote = () => {
     Alert.alert('Add Note', 'Note adding functionality will be implemented here');
+  };
+
+  const handleEndorseTask = () => {
+    if (!task) return;
+
+    const confirmEndorse = async () => {
+      let previousSnapshot: ApiTask | null = null;
+      try {
+        setIsUpdating(true);
+        const rollback = updateTaskOptimistic(task.id, { status: 'Verified' });
+        previousSnapshot = rollback.previous;
+        setTask((prev) => (prev ? { ...prev, status: 'Verified' } : prev));
+        const res = await updateTaskStatus(task.id, 'Verified', task.progress);
+        if (res.success && res.data) {
+          upsertTask(res.data);
+          setTask(res.data);
+          Alert.alert('Verified', 'Task endorsed and marked as verified.');
+        } else {
+          rollbackTaskUpdate(task.id, previousSnapshot);
+          if (previousSnapshot) setTask(previousSnapshot);
+          Alert.alert('Error', res.error || 'Failed to endorse task');
+        }
+      } catch (e) {
+        rollbackTaskUpdate(task.id, previousSnapshot);
+        if (previousSnapshot) setTask(previousSnapshot);
+        Alert.alert('Error', 'Failed to endorse task. Please try again.');
+      } finally {
+        setIsUpdating(false);
+      }
+    };
+
+    Alert.alert(
+      'Verify Task',
+      'Confirm this task is complete and endorse it as verified?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Endorse', onPress: confirmEndorse },
+      ],
+    );
+  };
+
+  const handleAdjustProgress = async (delta: number) => {
+    if (!task) return;
+    const newProgress = Math.max(0, Math.min(100, (task.progress || 0) + delta));
+    if (newProgress === task.progress) return;
+
+    let previousSnapshot: ApiTask | null = null;
+    try {
+      setIsUpdating(true);
+      const rollback = updateTaskOptimistic(task.id, { progress: newProgress });
+      previousSnapshot = rollback.previous;
+      setTask((prev) => (prev ? { ...prev, progress: newProgress } : prev));
+      const res = await updateTaskStatus(task.id, task.status, newProgress);
+      if (res.success && res.data) {
+        upsertTask(res.data);
+        setTask(res.data);
+      } else {
+        rollbackTaskUpdate(task.id, previousSnapshot);
+        if (previousSnapshot) setTask(previousSnapshot);
+        Alert.alert('Error', res.error || 'Failed to update progress');
+      }
+    } catch (e) {
+      rollbackTaskUpdate(task.id, previousSnapshot);
+      if (previousSnapshot) setTask(previousSnapshot);
+      Alert.alert('Error', 'Failed to update progress. Please try again.');
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   if (isLoading) {
@@ -229,6 +298,27 @@ export default function TaskDetailsScreen() {
                 {task.progress}% complete
               </Text>
             </View>
+
+            {/* Supervisor progress adjustment */}
+            <View style={styles.progressAdjustRow}>
+              <TouchableOpacity
+                style={[styles.progressAdjustButton, isUpdating && styles.progressAdjustButtonDisabled]}
+                onPress={() => handleAdjustProgress(-10)}
+                disabled={isUpdating || task.progress <= 0}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.progressAdjustButtonText}>-10%</Text>
+              </TouchableOpacity>
+              <Text style={styles.progressAdjustLabel}>Adjust Progress</Text>
+              <TouchableOpacity
+                style={[styles.progressAdjustButton, isUpdating && styles.progressAdjustButtonDisabled]}
+                onPress={() => handleAdjustProgress(10)}
+                disabled={isUpdating || task.progress >= 100}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.progressAdjustButtonText}>+10%</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
 
@@ -275,7 +365,7 @@ export default function TaskDetailsScreen() {
                 <IconSymbol name="house.fill" size={16} color="#666666" />
                 <View style={styles.detailContent}>
                   <Text style={styles.detailLabel}>Start Date</Text>
-                  <Text style={styles.detailValue}>{task.start_date}</Text>
+                  <Text style={styles.detailValue}>{task.start_date || '—'}</Text>
                 </View>
               </View>
 
@@ -283,7 +373,7 @@ export default function TaskDetailsScreen() {
                 <IconSymbol name="house.fill" size={16} color="#666666" />
                 <View style={styles.detailContent}>
                   <Text style={styles.detailLabel}>End Date</Text>
-                  <Text style={styles.detailValue}>{task.end_date}</Text>
+                  <Text style={styles.detailValue}>{task.end_date || '—'}</Text>
                 </View>
               </View>
             </View>
@@ -330,14 +420,31 @@ export default function TaskDetailsScreen() {
 
       {/* Action Buttons */}
       <View style={styles.actionBar}>
-        <TouchableOpacity
-          style={styles.completeButton}
-          onPress={handleMarkComplete}
-          activeOpacity={0.8}
-        >
-          <IconSymbol name="house.fill" size={20} color="#FFFFFF" />
-          <Text style={styles.completeButtonText}>Mark Complete</Text>
-        </TouchableOpacity>
+        {task.status === 'Completed' ? (
+          <TouchableOpacity
+            style={styles.endorseButton}
+            onPress={handleEndorseTask}
+            activeOpacity={0.8}
+            disabled={isUpdating}
+          >
+            <IconSymbol name="checkmark.seal.fill" size={20} color="#FFFFFF" />
+            <Text style={styles.completeButtonText}>Endorse / Verify</Text>
+          </TouchableOpacity>
+        ) : task.status === 'Verified' ? (
+          <View style={styles.verifiedBanner}>
+            <IconSymbol name="checkmark.seal.fill" size={20} color="#FFFFFF" />
+            <Text style={styles.completeButtonText}>Verified by Supervisor</Text>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.completeButton}
+            onPress={handleMarkComplete}
+            activeOpacity={0.8}
+          >
+            <IconSymbol name="house.fill" size={20} color="#FFFFFF" />
+            <Text style={styles.completeButtonText}>Mark Complete</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -481,6 +588,34 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#666666',
   },
+  progressAdjustRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#F0F0F0',
+  },
+  progressAdjustLabel: {
+    fontSize: 12,
+    color: '#666666',
+    fontWeight: '600',
+  },
+  progressAdjustButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#E8F5E8',
+  },
+  progressAdjustButtonDisabled: {
+    opacity: 0.5,
+  },
+  progressAdjustButtonText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#2E7D32',
+  },
   detailsCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
@@ -623,6 +758,27 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#FFFFFF',
     marginLeft: 8,
+  },
+  endorseButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 52,
+    backgroundColor: '#00897B',
+    borderRadius: 12,
+    shadowColor: '#00897B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  verifiedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 52,
+    backgroundColor: '#00897B',
+    borderRadius: 12,
   },
   bottomSpacing: {
     height: 32,

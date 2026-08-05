@@ -7,6 +7,7 @@ import {
   API_ENDPOINTS,
   API_BASE_URL,
   API_CONNECTION_HINT,
+  AUTH_REQUEST_TIMEOUT,
   DEFAULT_HEADERS,
   REQUEST_TIMEOUT,
 } from '@/config/api';
@@ -21,21 +22,23 @@ export interface SignupData {
   username: string;
   password: string;
   supervisorId: string;
-  role?: 'supervisor';
+  role?: 'worker' | 'supervisor';
 }
 
 export interface LoginData {
   username: string;
   password: string;
-  role?: 'supervisor';
+  role?: 'worker' | 'supervisor';
 }
 
 export interface UserData {
   id: number;
+  role?: 'worker' | 'supervisor';
   fullName: string;
   email: string;
   username: string;
   supervisorId: string;
+  employeeCode?: string;
   status: string;
   profileImage?: string;
   phone?: string;
@@ -63,14 +66,14 @@ export interface CheckAvailabilityResponse {
 export const signup = async (data: SignupData): Promise<AuthResponse> => {
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+    const timeoutId = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT);
 
     const response = await fetch(getApiUrl(API_ENDPOINTS.SIGNUP), {
       method: 'POST',
       headers: DEFAULT_HEADERS,
       body: JSON.stringify({
         ...data,
-        role: 'supervisor',
+        role: data.role || 'supervisor',
       }),
       signal: controller.signal,
     });
@@ -116,14 +119,14 @@ export const signup = async (data: SignupData): Promise<AuthResponse> => {
 export const login = async (data: LoginData): Promise<AuthResponse> => {
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+    const timeoutId = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT);
 
     const response = await fetch(getApiUrl(API_ENDPOINTS.LOGIN), {
       method: 'POST',
       headers: DEFAULT_HEADERS,
       body: JSON.stringify({
         ...data,
-        role: 'supervisor',
+        role: data.role || 'supervisor',
       }),
       signal: controller.signal,
     });

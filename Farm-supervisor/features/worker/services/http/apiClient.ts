@@ -45,10 +45,6 @@ async function parseResponse(response: Response): Promise<unknown> {
   return text;
 }
 
-function isDev(): boolean {
-  return typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV !== 'production';
-}
-
 function withTimeout(signal: AbortSignal | null | undefined, timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -157,10 +153,6 @@ export async function apiUpload<T>(endpoint: string, formData: FormData): Promis
     const payload = await parseResponse(response);
     if (!response.ok) {
       throw new ApiError(normalizeErrorMessage(response.status, payload), response.status, payload);
-    }
-    if (isDev()) {
-      // eslint-disable-next-line no-console
-      console.debug('[apiUpload] success', endpoint);
     }
     return payload as T;
   } catch (error) {

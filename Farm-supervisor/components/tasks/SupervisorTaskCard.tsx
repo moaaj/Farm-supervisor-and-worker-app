@@ -15,16 +15,34 @@ import {
 } from 'react-native';
 import { tasksScreenStyles as styles } from './tasksScreenStyles';
 
+function formatDateSafe(value: string | undefined, fallback = '—'): string {
+  if (!value) return fallback;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleDateString();
+}
+
+function formatTimeSafe(value: string | undefined, fallback = '—'): string {
+  if (!value) return fallback;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? fallback
+    : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 interface SupervisorTaskCardProps {
   task: Task;
   deleting: boolean;
   onDelete: (task: Task) => void;
+  endorsing?: boolean;
+  onEndorse?: (task: Task) => void;
 }
 
 export function SupervisorTaskCard({
   task,
   deleting,
   onDelete,
+  endorsing = false,
+  onEndorse,
 }: SupervisorTaskCardProps) {
   const router = useRouter();
   const progress = getTaskProgressPercent(task);
@@ -51,10 +69,7 @@ export function SupervisorTaskCard({
             Assigned to {task.assigned_to_name || 'Unassigned'}
           </Text>
           <Text style={styles.taskAssignedTime}>
-            {new Date(task.created_at || task.start_date).toLocaleTimeString(
-              [],
-              { hour: '2-digit', minute: '2-digit' },
-            )}
+            {formatTimeSafe(task.created_at || task.start_date)}
           </Text>
         </View>
 
@@ -66,8 +81,7 @@ export function SupervisorTaskCard({
           <View style={styles.metaChip}>
             <IconSymbol name="calendar" size={13} color="#666" />
             <Text style={styles.metaChipText}>
-              {new Date(task.start_date).toLocaleDateString()} -{' '}
-              {new Date(task.end_date).toLocaleDateString()}
+              {formatDateSafe(task.start_date)} - {formatDateSafe(task.end_date)}
             </Text>
           </View>
           <View style={styles.metaChip}>
@@ -87,6 +101,27 @@ export function SupervisorTaskCard({
             />
           </View>
         </View>
+
+        {task.status === 'Completed' && onEndorse && (
+          <TouchableOpacity
+            style={[
+              styles.endorseButton,
+              endorsing && styles.deleteButtonDisabled,
+            ]}
+            onPress={() => onEndorse(task)}
+            disabled={endorsing}
+            activeOpacity={0.85}
+          >
+            {endorsing ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <>
+                <IconSymbol name="checkmark.seal.fill" size={16} color="#FFFFFF" />
+                <Text style={styles.endorseButtonText}>Endorse / Verify</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        )}
 
         <View style={styles.taskActionsRow}>
           <TouchableOpacity

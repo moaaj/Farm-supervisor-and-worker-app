@@ -8,8 +8,6 @@ import {
   type CreateAreaPayload,
 } from '@/services/areaService';
 import { useCanopyNetPhases, type CanopyPhase } from '@/hooks/useCanopyNetPhases';
-import { showAlert } from '@/utils/platformAlert';
-import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -34,8 +32,6 @@ import { CANOPYNET_ICON } from '@/constants/canopynetBranding';
 const STATUS_OPTIONS = ['Active', 'Maintenance', 'Development', 'Inactive'];
 
 export default function AreasScreen() {
-  const router = useRouter();
-
   // Data states
   const [areas, setAreas] = useState<Area[]>([]);
   const [loading, setLoading] = useState(true);
@@ -426,9 +422,18 @@ export default function AreasScreen() {
     }
   };
 
-  // Navigate to create block
-  const handleCreateBlock = (area: Area) => {
-    router.push(`/create-block?phaseName=${encodeURIComponent(area.phaseName)}&phaseNumber=${area.phaseNumber}`);
+  // Block management predates the CanopyNet migration and its screens still call
+  // legacy Postgres-backed endpoints (`/areas/blocks/...`) that are no longer
+  // mounted on the backend (see backend/src/modules/canopy/canopyAreas.route.js,
+  // which only exposes `/areas` and `/areas/:id`). Until block CRUD is rebuilt
+  // against CanopyNet's `/phases/{id}/blocks` data, keep these entry points from
+  // navigating into a guaranteed-to-fail flow.
+  const handleCreateBlock = (_area: Area) => {
+    showAlert('Not Available', 'Block management is not available yet in this version.');
+  };
+
+  const handleViewBlocks = (_area: Area) => {
+    showAlert('Not Available', 'Block management is not available yet in this version.');
   };
 
   // Render area form modal
@@ -668,7 +673,7 @@ export default function AreasScreen() {
         <View style={styles.actionButtonsRow}>
           <TouchableOpacity
             style={styles.viewBlocksButton}
-            onPress={() => router.push(`/blocks?phaseName=${encodeURIComponent(item.phaseName)}&phaseNumber=${item.phaseNumber}`)}
+            onPress={() => handleViewBlocks(item)}
           >
             <IconSymbol name="square.grid.2x2.fill" size={16} color="#1976D2" />
             <Text style={styles.viewBlocksButtonText}>View Blocks</Text>

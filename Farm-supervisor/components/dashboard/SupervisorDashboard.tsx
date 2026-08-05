@@ -3,18 +3,13 @@ import { LogoutButton } from "@/components/LogoutButton";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchTasks, Task } from "@/services/taskService";
 import { fetchWorkers } from "@/services/workerService";
-import { fetchAssets } from "@/services/assetService";
 import { fetchAreas } from "@/services/areaService";
-import { fetchAIInsights } from "@/services/aiChatService";
-import { useDashboardWeather } from "@/hooks/use-dashboard-weather";
-import { useCanopyNetWeather } from "@/hooks/useCanopyNetData";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
 import { useResponsiveWindow } from "@/hooks/use-responsive-window";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,14 +18,12 @@ import {
   RefreshControl,
   ActivityIndicator,
 } from "react-native";
-import { CANOPYNET_ICON } from "@/constants/canopynetBranding";
 
 const GRID_GUTTER = 12;
 
 interface OverviewStats {
   activeTasks: number;
   workers: number;
-  maintenance: number;
   areas: number;
 }
 
@@ -53,6 +46,7 @@ const getRelativeTime = (dateString: string): string => {
 // Helper to get activity title based on task status
 const getActivityTitle = (task: Task): string => {
   switch (task.status) {
+    case 'Verified': return 'Task Verified';
     case 'Completed': return 'Task Completed';
     case 'In Progress': return 'Task In Progress';
     case 'Pending': return 'New Task Created';
@@ -61,7 +55,7 @@ const getActivityTitle = (task: Task): string => {
   }
 };
 
-export default function DashboardScreen() {
+export function SupervisorDashboard() {
   const { user } = useAuth();
   const router = useRouter();
   const responsive = useResponsiveWindow();
@@ -76,13 +70,9 @@ export default function DashboardScreen() {
   const [stats, setStats] = useState<OverviewStats>({
     activeTasks: 0,
     workers: 0,
-    maintenance: 0,
     areas: 0,
   });
   const [recentTasks, setRecentTasks] = useState<Task[]>([]);
-  const [aiInsights, setAiInsights] = useState<string[]>([]);
-  const { weather, refreshWeather } = useDashboardWeather();
-  const { weather: canopyWeather, loading: canopyWeatherLoading, refresh: refreshCanopyWeather } = useCanopyNetWeather();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -90,10 +80,9 @@ export default function DashboardScreen() {
   // Load dashboard data
   const loadDashboardData = useCallback(async () => {
     try {
-      const [tasksRes, workersRes, assetsRes, areasRes] = await Promise.all([
+      const [tasksRes, workersRes, areasRes] = await Promise.all([
         fetchTasks({}),
         fetchWorkers(),
-        fetchAssets(),
         fetchAreas(),
       ]);
 
@@ -107,11 +96,6 @@ export default function DashboardScreen() {
         ? workersRes.data.length 
         : 0;
 
-      // Count maintenance due (assets with status 'Maintenance Required')
-      const maintenanceDue = assetsRes.success && assetsRes.data 
-        ? assetsRes.data.filter(a => a.status === 'Maintenance Required').length 
-        : 0;
-
       // Count total areas
       const totalAreas = areasRes.success && areasRes.data 
         ? areasRes.data.length 
@@ -120,7 +104,6 @@ export default function DashboardScreen() {
       setStats({
         activeTasks,
         workers: totalWorkers,
-        maintenance: maintenanceDue,
         areas: totalAreas,
       });
 
@@ -135,24 +118,6 @@ export default function DashboardScreen() {
           .slice(0, 5); // Get top 5 recent tasks
         setRecentTasks(sortedTasks);
       }
-
-      // Fetch AI insights (non-blocking)
-      const tasks = tasksRes.success && tasksRes.data ? tasksRes.data : [];
-      const sortedForContext = [...tasks]
-        .sort((a, b) => {
-          const dateA = new Date(a.updated_at || a.created_at).getTime();
-          const dateB = new Date(b.updated_at || b.created_at).getTime();
-          return dateB - dateA;
-        })
-        .slice(0, 5)
-        .map((t: Task) => ({ title: t.title }));
-      fetchAIInsights({
-        activeTasks,
-        workers: totalWorkers,
-        maintenance: maintenanceDue,
-        areas: totalAreas,
-        recentTasks: sortedForContext,
-      }).then(({ insights }) => setAiInsights(insights));
     } catch (error) {
       console.error('Error loading dashboard data:', error);
     } finally {
@@ -169,17 +134,13 @@ export default function DashboardScreen() {
   useFocusEffect(
     useCallback(() => {
       loadDashboardData();
-      void refreshWeather("focus");
-      void refreshCanopyWeather();
-    }, [loadDashboardData, refreshWeather, refreshCanopyWeather]),
+    }, [loadDashboardData]),
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadDashboardData();
-    void refreshWeather("pull");
-    void refreshCanopyWeather();
-  }, [loadDashboardData, refreshWeather, refreshCanopyWeather]);
+  }, [loadDashboardData]);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -259,96 +220,8 @@ export default function DashboardScreen() {
             alignSelf: "center",
           }}
         >
-        {/* Weather Widget */}
-        <View style={[styles.weatherContainer, { paddingHorizontal: hPad }]}>
-          <View style={styles.weatherCard}>
-            <View style={styles.weatherBadge}>
-              <Text style={styles.weatherBadgeText}>Live Weather</Text>
-            </View>
-            <View style={styles.weatherContent}>
-              <View style={styles.weatherLeft}>
-                <View style={styles.weatherIconWrap}>
-                  <IconSymbol name="sun.max.fill" size={24} color="#FFFFFF" />
-                </View>
-                <View style={styles.weatherInfo}>
-                  <Text
-                    style={[
-                      styles.weatherTemp,
-                      responsive.isLandscape &&
-                        !responsive.isTablet && { fontSize: 26, lineHeight: 30 },
-                    ]}
-                  >
-                    {Number.isFinite(Number(weather.temperature)) ? `${weather.temperature}°C` : "--°C"}
-                  </Text>
-                  <Text style={styles.weatherDesc}>{weather.condition}</Text>
-                </View>
-              </View>
-
-              <View style={styles.weatherRight}>
-                <Text style={styles.weatherLabel}>Location</Text>
-                <Text
-                  style={[
-                    styles.weatherLocation,
-                    responsive.isPhone &&
-                      responsive.isLandscape && { fontSize: 16, marginBottom: 4 },
-                  ]}
-                  numberOfLines={2}
-                >
-                  {weather.location}
-                </Text>
-                <Text style={styles.weatherHumidity}>
-                  Humidity: {Number.isFinite(Number(weather.humidity)) ? `${weather.humidity}%` : "--%"}
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.weatherUpdatedAt}>
-              Updated {new Date(weather.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-            </Text>
-            {canopyWeather ? (
-              <View style={styles.canopyWeatherStrip}>
-                <Text style={styles.canopyWeatherLabel}>CanopyNet station</Text>
-                <Text style={styles.canopyWeatherText} numberOfLines={1}>
-                  {[canopyWeather.device, canopyWeather.windSpeed, canopyWeather.rainRate]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        </View>
-
-        {/* CanopyNet IoT — tap to open full monitor */}
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => router.push("/canopynet")}
-          style={[styles.canopyPromoWrap, { paddingHorizontal: hPad }]}
-        >
-          <View style={styles.canopyPromoCard}>
-            <View style={styles.canopyPromoIcon}>
-              <Image source={CANOPYNET_ICON} style={styles.canopyPromoLogo} resizeMode="contain" />
-            </View>
-            <View style={styles.canopyPromoBody}>
-              <Text style={styles.canopyPromoTitle}>CanopyNet IoT</Text>
-              {canopyWeatherLoading ? (
-                <Text style={styles.canopyPromoSub}>Loading live station data…</Text>
-              ) : canopyWeather ? (
-                <Text style={styles.canopyPromoSub} numberOfLines={2}>
-                  {[canopyWeather.device, canopyWeather.windSpeed, canopyWeather.rainRate]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-              ) : (
-                <Text style={styles.canopyPromoSub}>
-                  Weather, devices, UGV, workforce — tap to open
-                </Text>
-              )}
-            </View>
-            <IconSymbol name="chevron.right" size={22} color="#B2DFDB" />
-          </View>
-        </TouchableOpacity>
-
         {/* Quick Stats */}
-        <View style={[styles.statsContainer, { paddingHorizontal: hPad }]}>
+        <View style={[styles.statsContainer, { paddingHorizontal: hPad, paddingTop: 24 }]}>
           <Text
             style={[
               styles.sectionTitle,
@@ -366,7 +239,6 @@ export default function DashboardScreen() {
             <View style={[styles.statsGrid, { columnGap: GRID_GUTTER, rowGap: 16 }]}>
               <StatCard title="Active Tasks" value={stats.activeTasks.toString()} trend="pending" cardWidth={tileWidth} />
               <StatCard title="Workers" value={stats.workers.toString()} trend="total" cardWidth={tileWidth} />
-              <StatCard title="Maintenance" value={stats.maintenance.toString()} trend="due" cardWidth={tileWidth} />
               <StatCard title="Areas" value={stats.areas.toString()} trend="active" cardWidth={tileWidth} />
             </View>
           )}
@@ -416,54 +288,6 @@ export default function DashboardScreen() {
               cardWidth={tileWidth}
             />
           </TouchableOpacity>
-
-            <TouchableOpacity onPress={() => router.push("/assets")}>
-            <ActionCard
-              title="Asset Status"
-              subtitle="Equipment check"
-              icon="wrench.fill"
-              color="#9C27B0" // Purple
-              cardWidth={tileWidth}
-            />
-          </TouchableOpacity>
-
-            <TouchableOpacity onPress={() => router.push("/canopynet")}>
-              <ActionCard
-                title="CanopyNet IoT"
-                subtitle="Sensors & analytics"
-                icon="sensors"
-                color="#00897B"
-                cardWidth={tileWidth}
-              />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* AI Insights */}
-        <View style={[styles.activityContainer, { paddingHorizontal: hPad }]}>
-          <View style={styles.aiInsightsHeader}>
-            <Text style={styles.sectionTitle}>🤖 AI Insights</Text>
-            <TouchableOpacity
-              onPress={() => router.push('/ai-chat')}
-              style={styles.aiChatLink}
-            >
-              <Text style={styles.aiChatLinkText}>Ask AI →</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={[styles.activityCard, styles.aiInsightsCard]}>
-            {aiInsights.length > 0 ? (
-              aiInsights.map((insight, i) => (
-                <View key={i} style={styles.aiInsightItem}>
-                  <Text style={styles.aiInsightText}>{insight}</Text>
-                </View>
-              ))
-            ) : (
-              <View style={styles.aiInsightItem}>
-                <Text style={styles.aiInsightPlaceholder}>
-                  Tap "Ask AI" to get personalized recommendations for your farm.
-                </Text>
-              </View>
-            )}
           </View>
         </View>
 
@@ -555,6 +379,7 @@ function ActivityItem({
 }) {
   const getStatusColor = (status?: string) => {
     switch (status) {
+      case 'Verified': return '#00897B';
       case 'Completed': return '#4CAF50';
       case 'In Progress': return '#2196F3';
       case 'Pending': return '#FF9800';
@@ -675,168 +500,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
 
-  weatherContainer: {
-    paddingVertical: 24,
-    paddingHorizontal: 0,
-  },
-
-  weatherCard: {
-    backgroundColor: "#1976D2",
-    borderRadius: 20,
-    padding: 18,
-    shadowColor: "#0D47A1",
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-
-  weatherBadge: {
-    alignSelf: "flex-start",
-    backgroundColor: "rgba(255,255,255,0.2)",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    marginBottom: 12,
-  },
-
-  weatherBadgeText: {
-    color: "#E3F2FD",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
-  weatherContent: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-
-  weatherLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-  },
-
-  weatherIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.22)",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  weatherInfo: {
-    marginLeft: 12,
-  },
-
-  weatherTemp: {
-    fontSize: 30,
-    fontWeight: "bold",
-    color: "#FFFFFF",
-    lineHeight: 34,
-  },
-
-  weatherDesc: {
-    color: "#E3F2FD",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-
-  weatherRight: {
-    alignItems: "flex-end",
-    flex: 1.2,
-    marginLeft: 10,
-  },
-
-  weatherLabel: {
-    color: "#BBDEFB",
-    fontSize: 11,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    marginBottom: 2,
-  },
-
-  weatherLocation: {
-    color: "#FFFFFF",
-    fontSize: 22,
-    fontWeight: "700",
-    textAlign: "right",
-    marginBottom: 6,
-  },
-
-  weatherHumidity: {
-    color: "#BBDEFB",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-
-  weatherUpdatedAt: {
-    marginTop: 12,
-    color: "rgba(227,242,253,0.9)",
-    fontSize: 11,
-    textAlign: "right",
-  },
-  canopyWeatherStrip: {
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.2)",
-  },
-  canopyWeatherLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "rgba(255,255,255,0.75)",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-    marginBottom: 2,
-  },
-  canopyWeatherText: {
-    fontSize: 12,
-    color: "#FFFFFF",
-    fontWeight: "600",
-  },
-  canopyPromoWrap: {
-    marginBottom: 16,
-  },
-  canopyPromoCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#00695C",
-    borderRadius: 14,
-    padding: 14,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: "#004D40",
-  },
-  canopyPromoIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  canopyPromoLogo: {
-    width: 30,
-    height: 30,
-  },
-  canopyPromoBody: {
-    flex: 1,
-  },
-  canopyPromoTitle: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "800",
-    marginBottom: 2,
-  },
-  canopyPromoSub: {
-    color: "rgba(255,255,255,0.85)",
-    fontSize: 12,
-    lineHeight: 16,
-  },
-
   statsContainer: {
     paddingHorizontal: 0,
   },
@@ -900,40 +563,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     paddingBottom: 20,
   },
-  aiInsightsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  aiChatLink: {
-    paddingVertical: 4,
-    paddingHorizontal: 12,
-  },
-  aiChatLinkText: {
-    color: '#9C27B0',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  aiInsightsCard: {
-    backgroundColor: '#F3E5F5',
-    borderLeftWidth: 4,
-    borderLeftColor: '#9C27B0',
-  },
-  aiInsightItem: {
-    marginBottom: 8,
-  },
-  aiInsightText: {
-    fontSize: 14,
-    color: '#1A237E',
-    lineHeight: 20,
-  },
-  aiInsightPlaceholder: {
-    fontSize: 14,
-    color: '#666666',
-    fontStyle: 'italic',
-  },
-
   activityCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
@@ -996,3 +625,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
 });
+
+export default SupervisorDashboard;

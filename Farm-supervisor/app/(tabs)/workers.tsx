@@ -1,19 +1,14 @@
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import {
-  createWorker,
   deleteWorker,
   fetchWorkers,
   updateWorker,
-  type CreateWorkerPayload,
   type Worker,
 } from "@/services/workerService";
 import { fetchTasks, type Task as ApiTask } from "@/services/taskService";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useState } from "react";
-import { io } from "socket.io-client";
-import { SOCKET_URL } from "@/config/api";
-import { useAuth } from "@/contexts/AuthContext";
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
@@ -69,7 +64,6 @@ const isWorkerRole = (value: unknown): boolean =>
 
 export default function WorkersScreen() {
   const router = useRouter();
-  const { getToken, isAuthenticated } = useAuth();
 
   // Data states
   const [workers, setWorkers] = useState<Worker[]>([]);
@@ -80,10 +74,8 @@ export default function WorkersScreen() {
   // UI states
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("All");
-  const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingWorker, setEditingWorker] = useState<Worker | null>(null);
-  const [socketToken, setSocketToken] = useState<string | null>(null);
 
   // Form states
   const [formName, setFormName] = useState("");
@@ -193,85 +185,15 @@ export default function WorkersScreen() {
     loadWorkers();
   }, [loadWorkers]);
 
-  useEffect(() => {
-    let cancelled = false;
-    getToken()
-      .then((value) => {
-        if (!cancelled) setSocketToken(value);
-      })
-      .catch(() => {
-        if (!cancelled) setSocketToken(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [getToken, isAuthenticated]);
-
-  // Connect to Socket.IO as supervisor to refresh workers and capture new worker signups instantly.
-  useEffect(() => {
-    if (!socketToken) return;
-    let socket: any = null;
-    try {
-      socket = io(SOCKET_URL, {
-        transports: ["websocket"],
-        reconnectionAttempts: Infinity,
-        reconnectionDelay: 800,
-        reconnectionDelayMax: 5000,
-        autoConnect: true,
-        auth: { token: socketToken },
-      });
-      socket.on("connect", () => {
-        socket.emit("joinSupervisor");
-      });
-      socket.on("jobAssigned", () => {
-        loadWorkers();
-      });
-      socket.on("jobUpdated", () => {
-        loadWorkers();
-      });
-      socket.on("workerCreated", (payload: any) => {
-        const incoming = payload || {};
-        const worker = incoming.data || incoming.worker || incoming;
-        if (!worker?.id) {
-          loadWorkers();
-          return;
-        }
-        if (!isWorkerRole(worker?.role)) {
-          return;
-        }
-        setWorkers((prev) => {
-          if (prev.some((w) => Number(w.id) === Number(worker.id))) return prev;
-          return [
-            {
-              ...worker,
-              hoursWorked: Number(worker.hoursWorked || 0),
-              tasksCompleted: Number(worker.tasksCompleted || 0),
-              currentTasks: Number(worker.currentTasks || 0),
-              rating: Number(worker.rating || 0),
-              joinDate: worker.joinDate || worker.created_at || new Date().toISOString(),
-              availability: worker.availability || "Available",
-              status: worker.status || "Active",
-              skills: Array.isArray(worker.skills) ? worker.skills : [],
-            },
-            ...prev,
-          ];
-        });
-      });
-    } catch (e) {
-      console.warn("Workers socket init failed:", e);
-    }
-
-    return () => {
-      try {
-        if (socket) {
-          socket.off("jobAssigned");
-          socket.off("jobUpdated");
-          socket.off("workerCreated");
-          socket.disconnect();
-        }
-      } catch (e) {}
-    };
-  }, [loadWorkers, socketToken]);
+  // CanopyNet has no realtime/push API, so refresh on every focus (e.g. after
+  // creating a worker or task elsewhere) instead of the old Socket.IO listeners
+  // (jobAssigned/jobUpdated/workerCreated), which relied on the legacy
+  // Postgres-backed outbox events that no longer fire for CanopyNet-sourced data.
+  useFocusEffect(
+    useCallback(() => {
+      loadWorkers();
+    }, [loadWorkers]),
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -344,12 +266,6 @@ export default function WorkersScreen() {
     setEditingWorker(null);
   };
 
-  // Open create modal
-  const handleOpenCreateModal = () => {
-    resetForm();
-    setShowCreateModal(true);
-  };
-
   // Open edit modal
   const handleOpenEditModal = (worker: Worker) => {
     setEditingWorker(worker);
@@ -368,50 +284,6 @@ export default function WorkersScreen() {
     setFormSkills((prev) =>
       prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill],
     );
-  };
-
-  // Create worker
-  const handleCreateWorker = async () => {
-    if (!formName.trim()) {
-      showAlert("Error", "Worker name is required");
-      return;
-    }
-    if (!formEmail.trim()) {
-      showAlert("Error", "Email is required");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const payload: CreateWorkerPayload = {
-        name: formName.trim(),
-        email: formEmail.trim(),
-        phone: formPhone.trim(),
-        position: formPosition,
-        skills: formSkills.join(", "),
-        location: formLocation,
-        remarks: formRemarks.trim(),
-      };
-
-      const response = await createWorker(payload);
-      if (response.success && response.data) {
-        const created = response.data;
-        setWorkers((prev) =>
-          prev.some((w) => Number(w.id) === Number(created.id))
-            ? prev.map((w) => (Number(w.id) === Number(created.id) ? created : w))
-            : [...prev, created],
-        );
-        setShowCreateModal(false);
-        resetForm();
-        showAlert("Success", "Worker added successfully!");
-      } else {
-        showAlert("Error", response.error || "Failed to create worker");
-      }
-    } catch (error) {
-      showAlert("Error", "Failed to create worker. Please try again.");
-    } finally {
-      setSubmitting(false);
-    }
   };
 
   // Update worker
@@ -506,12 +378,9 @@ export default function WorkersScreen() {
     }
   };
 
-  // Render worker form modal
-  const renderWorkerFormModal = (isEdit: boolean) => (
-    <Modal
-      visible={isEdit ? showEditModal : showCreateModal}
-      animationType="slide"
-    >
+  // Render worker edit modal
+  const renderWorkerEditModal = () => (
+    <Modal visible={showEditModal} animationType="slide">
       <SafeAreaView style={styles.modalContainer}>
         <ScrollView
           contentContainerStyle={styles.modalContent}
@@ -522,15 +391,13 @@ export default function WorkersScreen() {
             <TouchableOpacity
               style={styles.closeButton}
               onPress={() => {
-                isEdit ? setShowEditModal(false) : setShowCreateModal(false);
+                setShowEditModal(false);
                 resetForm();
               }}
             >
               <IconSymbol name="chevron.left" size={24} color="#666" />
             </TouchableOpacity>
-            <Text style={styles.modalTitle}>
-              {isEdit ? "Edit Worker" : "Add New Worker"}
-            </Text>
+            <Text style={styles.modalTitle}>Edit Worker</Text>
             <View style={{ width: 40 }} />
           </View>
 
@@ -664,21 +531,15 @@ export default function WorkersScreen() {
           {/* Submit Button */}
           <TouchableOpacity
             style={[styles.submitButton, submitting && styles.buttonDisabled]}
-            onPress={isEdit ? handleUpdateWorker : handleCreateWorker}
+            onPress={handleUpdateWorker}
             disabled={submitting}
           >
             {submitting ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <>
-                <IconSymbol
-                  name={isEdit ? "checkmark.circle.fill" : "person.badge.plus"}
-                  size={20}
-                  color="#FFFFFF"
-                />
-                <Text style={styles.submitButtonText}>
-                  {isEdit ? "Update Worker" : "Add Worker"}
-                </Text>
+                <IconSymbol name="checkmark.circle.fill" size={20} color="#FFFFFF" />
+                <Text style={styles.submitButtonText}>Update Worker</Text>
               </>
             )}
           </TouchableOpacity>
@@ -687,7 +548,7 @@ export default function WorkersScreen() {
           <TouchableOpacity
             style={styles.cancelButton}
             onPress={() => {
-              isEdit ? setShowEditModal(false) : setShowCreateModal(false);
+              setShowEditModal(false);
               resetForm();
             }}
           >
@@ -835,15 +696,6 @@ export default function WorkersScreen() {
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <Text style={styles.headerTitle}>Workers</Text>
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={styles.addButton}
-              onPress={handleOpenCreateModal}
-              activeOpacity={0.8}
-            >
-              <IconSymbol name="plus" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
         </View>
 
         {/* Search Bar */}
@@ -909,24 +761,14 @@ export default function WorkersScreen() {
             <Text style={styles.emptySubtitle}>
               {searchQuery
                 ? "Try adjusting your search"
-                : "Add workers to start managing your team"}
+                : "Workers will appear here once added in CanopyNet"}
             </Text>
-            <TouchableOpacity
-              style={styles.emptyAddButton}
-              onPress={handleOpenCreateModal}
-            >
-              <IconSymbol name="plus" size={20} color="#FFFFFF" />
-              <Text style={styles.emptyAddButtonText}>Add First Worker</Text>
-            </TouchableOpacity>
           </View>
         }
       />
 
-      {/* Create Modal */}
-      {renderWorkerFormModal(false)}
-
       {/* Edit Modal */}
-      {renderWorkerFormModal(true)}
+      {renderWorkerEditModal()}
     </SafeAreaView>
   );
 }
@@ -961,28 +803,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 20,
   },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
   headerTitle: {
     fontSize: 28,
     fontWeight: "bold",
     color: "#1A237E",
-  },
-  addButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#2E7D32",
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#2E7D32",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
   },
   searchContainer: {
     flexDirection: "row",
@@ -1205,21 +1029,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 40,
     marginBottom: 24,
   },
-  emptyAddButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#2E7D32",
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 24,
-    gap: 8,
-  },
-  emptyAddButtonText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-
   // Modal styles
   modalContainer: {
     flex: 1,

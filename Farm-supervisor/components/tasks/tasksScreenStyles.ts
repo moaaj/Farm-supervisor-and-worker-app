@@ -427,6 +427,22 @@ export const tasksScreenStyles = StyleSheet.create({
     backgroundColor: Palette.primary,
     borderRadius: BorderRadius.full,
   },
+  endorseButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#00897B",
+    borderRadius: BorderRadius.md,
+    paddingVertical: Spacing.sm,
+    marginBottom: Spacing.sm,
+    minHeight: MIN_TOUCH_SIZE,
+  },
+  endorseButtonText: {
+    ...Typography.subtitle,
+    fontSize: FontSizes.sm,
+    color: "#FFFFFF",
+  },
   taskActionsRow: {
     flexDirection: "row",
     justifyContent: "space-between",

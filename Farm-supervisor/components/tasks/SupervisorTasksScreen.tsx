@@ -25,7 +25,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-export default function TasksScreen() {
+export function SupervisorTasksScreen() {
   const router = useRouter();
   const responsive = useResponsiveWindow();
   const screenWidth = responsive.width;
@@ -51,7 +51,6 @@ export default function TasksScreen() {
     tasks,
     filteredTasks,
     workers,
-    assets,
     loading,
     refreshing,
     screenError,
@@ -71,6 +70,8 @@ export default function TasksScreen() {
     closeCreateModal,
     deletingTaskIds,
     handleDeleteTask,
+    endorsingTaskIds,
+    handleEndorseTask,
   } = useSupervisorTasksScreen();
 
   const renderTaskCard = useCallback(
@@ -79,9 +80,11 @@ export default function TasksScreen() {
         task={item}
         deleting={!!deletingTaskIds[item.id]}
         onDelete={handleDeleteTask}
+        endorsing={!!endorsingTaskIds[item.id]}
+        onEndorse={handleEndorseTask}
       />
     ),
-    [deletingTaskIds, handleDeleteTask],
+    [deletingTaskIds, handleDeleteTask, endorsingTaskIds, handleEndorseTask],
   );
 
   const keyExtractor = useCallback((item: Task) => item.id.toString(), []);
@@ -156,7 +159,6 @@ export default function TasksScreen() {
         visible={showCreateModal}
         modalHorizontalPadding={modalHorizontalPadding}
         workers={workers}
-        assets={assets}
         workersError={workersError}
         form={createForm}
         onClose={closeCreateModal}
@@ -165,3 +167,5 @@ export default function TasksScreen() {
     </SafeAreaView>
   );
 }
+
+export default SupervisorTasksScreen;

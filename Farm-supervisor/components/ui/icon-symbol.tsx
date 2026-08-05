@@ -32,6 +32,7 @@ const MAPPING = {
   
   // Stats Icons
   'checkmark.circle.fill': 'check-circle',
+  'checkmark.seal.fill': 'verified',
   'person.2.fill': 'group',
   'wrench.and.screwdriver.fill': 'build',
   'map.fill': 'map',

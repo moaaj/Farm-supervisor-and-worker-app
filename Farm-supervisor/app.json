@@ -13,9 +13,12 @@
     },
     "android": {
       "package": "com.farm.supervisor",
+      "versionCode": 1,
       "permissions": [
         "CAMERA",
-        "READ_MEDIA_IMAGES"
+        "READ_MEDIA_IMAGES",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -49,14 +52,14 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Farm Supervisor to access photos for AI analysis and task review.",
-          "cameraPermission": "Allow Farm Supervisor to capture photos for AI analysis and task review."
+          "photosPermission": "Allow Farm Supervisor to access your photos to update your profile picture.",
+          "cameraPermission": "Allow Farm Supervisor to use your camera to update your profile picture."
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Farm Supervisor to use your location to show local weather on the dashboard."
+          "locationWhenInUsePermission": "Allow Farm Supervisor to use your location to show your position on the map."
         }
       ]
     ],

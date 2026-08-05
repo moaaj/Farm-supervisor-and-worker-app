@@ -2,7 +2,6 @@ import {
   createTask,
   fetchRecommendedWorkers,
   type Area,
-  type Asset,
   type Task,
   type Worker,
 } from '@/services/taskService';
@@ -31,13 +30,11 @@ function asRecord(value: unknown): Record<string, any> {
 
 interface UseCreateTaskFormOptions {
   workers: Worker[];
-  assets: Asset[];
   showCreateModal: boolean;
 }
 
 export function useCreateTaskForm({
   workers,
-  assets,
   showCreateModal,
 }: UseCreateTaskFormOptions) {
   const addOptimisticTask = useTaskStore((state) => state.addOptimisticTask);
@@ -53,7 +50,6 @@ export function useCreateTaskForm({
   const [endDate, setEndDate] = useState<Date | null>(null);
   const [selectedPhase, setSelectedPhase] = useState<TaskPhase | null>(null);
   const [selectedArea, setSelectedArea] = useState<Area | null>(null);
-  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [recommendedWorkers, setRecommendedWorkers] = useState<Worker[]>([]);
   const [recommendedWorkersLoading, setRecommendedWorkersLoading] =
     useState(false);
@@ -67,9 +63,6 @@ export function useCreateTaskForm({
   const [phases, setPhases] = useState<TaskPhase[]>([]);
   const [blocksByPhase, setBlocksByPhase] = useState<Record<number, Area[]>>({});
   const [phasesLoading, setPhasesLoading] = useState(false);
-  // CanopyNet assets / equipment.
-  const [canopyAssets, setCanopyAssets] = useState<Asset[]>([]);
-  const [canopyAssetsLoading, setCanopyAssetsLoading] = useState(false);
 
   const resetForm = useCallback(() => {
     setTaskType('');
@@ -79,7 +72,6 @@ export function useCreateTaskForm({
     setEndDate(null);
     setSelectedPhase(null);
     setSelectedArea(null);
-    setSelectedAsset(null);
     setSelectedWorkers([]);
     setRecommendedWorkers([]);
     setRecommendedWorkersLoading(false);
@@ -151,40 +143,6 @@ export function useCreateTaskForm({
       cancelled = true;
     };
   }, [showCreateModal, taskType, taskSubType, workers]);
-
-  // Load CanopyNet assets / equipment when the modal opens.
-  useEffect(() => {
-    if (!showCreateModal) return;
-    if (canopyAssets.length > 0) return;
-    let cancelled = false;
-    setCanopyAssetsLoading(true);
-    canopyNetAPI
-      .getAssets()
-      .then((raw) => {
-        if (cancelled) return;
-        const list: Asset[] = (Array.isArray(raw) ? raw : [])
-          .map((a) => {
-            const rec = asRecord(a);
-            return {
-              id: Number(rec.id),
-              name: String(rec.name ?? rec.asset_name ?? `Asset ${rec.id}`),
-              type: String(rec.type ?? rec.category ?? ''),
-              status: String(rec.status ?? 'Active'),
-            };
-          })
-          .filter((a) => Number.isFinite(a.id));
-        setCanopyAssets(list);
-      })
-      .catch(() => {
-        if (!cancelled) setCanopyAssets([]);
-      })
-      .finally(() => {
-        if (!cancelled) setCanopyAssetsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showCreateModal, canopyAssets.length]);
 
   // Load CanopyNet phases + blocks when the modal opens.
   useEffect(() => {
@@ -288,10 +246,6 @@ export function useCreateTaskForm({
       showAlert('Missing Info', 'Please select an area/block.');
       return;
     }
-    if (!selectedAsset) {
-      showAlert('Missing Info', 'Please select an asset/equipment.');
-      return;
-    }
 
     createLockRef.current = true;
     setSubmitting(true);
@@ -330,8 +284,8 @@ export function useCreateTaskForm({
           progress: 0,
           area_id: selectedArea.id,
           area_name: areaLabel,
-          asset_id: selectedAsset.id,
-          asset_name: selectedAsset.name,
+          asset_id: null,
+          asset_name: null,
           created_by: 'Supervisor',
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -352,8 +306,6 @@ export function useCreateTaskForm({
             endDate: end,
             areaId: selectedArea.id,
             areaName: areaLabel,
-            assetId: selectedAsset.id,
-            assetName: selectedAsset.name,
             createdBy: 'Supervisor',
             clientRequestId,
           });
@@ -408,7 +360,6 @@ export function useCreateTaskForm({
     removeTask,
     resetForm,
     selectedArea,
-    selectedAsset,
     selectedPhase,
     selectedWorkers,
     startDate,
@@ -427,22 +378,17 @@ export function useCreateTaskForm({
     phasesLoading,
     phaseBlocks,
     selectedPhase,
-    canopyAssets,
-    canopyAssetsLoading,
     selectedArea,
-    selectedAsset,
     recommendedWorkers,
     recommendedWorkersLoading,
     selectedWorkers,
     submitting,
     showStartDatePicker,
     showEndDatePicker,
-    assets,
     setPriority,
     setStartDate,
     setEndDate,
     setSelectedArea,
-    setSelectedAsset,
     setRecommendedWorkers,
     setShowStartDatePicker,
     setShowEndDatePicker,

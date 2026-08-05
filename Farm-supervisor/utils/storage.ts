@@ -9,11 +9,13 @@ const REFRESH_TOKEN_KEY = 'refresh_token';
 
 export interface UserData {
   id: number;
+  role?: 'worker' | 'supervisor';
   name?: string;
   fullName?: string;
   email: string;
   username?: string;
   supervisorId?: string;
+  employeeCode?: string;
   status?: string;
   profileImage?: string;
   phone?: string;

@@ -24,7 +24,7 @@ export const TASK_SUBTYPES: Record<string, string[]> = {
   'Mechanisation Fleet': ['Badang A', 'Badang B', 'Badang C', 'Tractor A'],
 };
 
-export const TASK_STATUS_FILTERS = ['All', 'Pending', 'In Progress', 'Completed'] as const;
+export const TASK_STATUS_FILTERS = ['All', 'Pending', 'In Progress', 'Completed', 'Verified'] as const;
 
 export const BLOCKS: Area[] = Array.from({ length: 26 }, (_, i) => ({
   id: i + 1,

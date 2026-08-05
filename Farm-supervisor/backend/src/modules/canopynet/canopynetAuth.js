@@ -136,7 +136,6 @@ async function getAuthStatus() {
   return {
     configured,
     authenticated: Boolean(token),
-    tokenPreview: token ? `${token.slice(0, 12)}…` : null,
     loginError: configured && !token ? lastLoginError : null,
   };
 }

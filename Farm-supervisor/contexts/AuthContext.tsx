@@ -14,13 +14,14 @@ import {
   API_CONNECTION_HINT,
   API_UNAVAILABLE_MESSAGE,
   API_UNAVAILABLE_DETAIL,
+  AUTH_REQUEST_TIMEOUT,
   DEFAULT_HEADERS,
-  REQUEST_TIMEOUT,
 } from "@/config/api";
 
 export interface LoginCredentials {
   username: string;
   password: string;
+  role?: 'worker' | 'supervisor';
 }
 
 export interface LoginResponse {
@@ -36,6 +37,8 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   user: UserData | null;
+  role: 'worker' | 'supervisor' | null;
+  token: string | null;
   error: string | null;
 
   // Actions
@@ -56,6 +59,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [user, setUser] = useState<UserData | null>(null);
+  const [token, setTokenState] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loginInFlightRef = useRef<Promise<LoginResponse> | null>(null);
 
@@ -85,19 +89,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     await AuthStorage.clearAll();
     setIsAuthenticated(false);
     setUser(null);
+    setTokenState(null);
   };
 
   const checkAuthStatus = async () => {
     try {
       setIsLoading(true);
-      const [token, userData] = await Promise.all([
+      const [storedToken, userData] = await Promise.all([
         AuthStorage.getToken(),
         AuthStorage.getUserData(),
       ]);
 
-      if (isValidSessionToken(token) && userData) {
+      if (isValidSessionToken(storedToken) && userData) {
         setIsAuthenticated(true);
         setUser(userData);
+        setTokenState(storedToken);
       } else {
         await clearSession();
       }
@@ -122,7 +128,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
         // API call to login endpoint
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+        const timeoutId = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT);
 
         const response = await fetch(getApiUrl(API_ENDPOINTS.LOGIN), {
           method: "POST",
@@ -130,7 +136,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           body: JSON.stringify({
             username: credentials.username,
             password: credentials.password,
-            role: "supervisor",
+            role: credentials.role || "supervisor",
           }),
           signal: controller.signal,
         });
@@ -156,6 +162,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           }
           await AuthStorage.setUserData(data.user);
           setUser(data.user);
+          setTokenState(data.token);
 
           setIsAuthenticated(true);
           setError(null);
@@ -186,6 +193,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         let errorMessage = `${API_UNAVAILABLE_MESSAGE} ${API_CONNECTION_HINT}`;
         if (error instanceof TypeError && error.message.includes("fetch")) {
           errorMessage = `${API_UNAVAILABLE_MESSAGE} ${API_UNAVAILABLE_DETAIL}`;
+        } else if (error instanceof Error && error.name === "AbortError") {
+          errorMessage = "Login is taking longer than usual. Please check your connection and try again.";
         }
 
         await clearSession();
@@ -220,7 +229,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             },
           });
         } catch (apiError) {
-          console.log("Backend logout failed, continuing with local logout");
+          // Ignore — proceed with local logout regardless of backend response.
         }
       }
 
@@ -262,6 +271,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     isAuthenticated,
     isLoading,
     user,
+    role: user?.role ?? null,
+    token,
     error,
     login,
     logout,

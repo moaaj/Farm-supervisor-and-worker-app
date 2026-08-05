@@ -1,7 +1,5 @@
 import { Avatar } from "@/features/worker/components/ui/Avatar";
 import { Card } from "@/features/worker/components/ui/Card";
-import { CanopyNetLoginCard } from "@/features/worker/components/canopynet/CanopyNetLoginCard";
-import { CANOPYNET_ICON } from "@/features/worker/constants/canopynetBranding";
 import { StatusBar } from "expo-status-bar";
 import { IconSymbol } from "@/features/worker/components/ui/icon-symbol";
 import { ProgressBar } from "@/features/worker/components/ui/ProgressBar";
@@ -13,13 +11,7 @@ import {
   Spacing,
 } from "@/features/worker/constants/theme";
 import { useAuth } from "@/features/worker/contexts/AuthContext";
-import { useCanopyNetAuth } from "@/features/worker/hooks/useCanopyNetAuth";
-import { useRealtimeTasks } from "@/features/worker/hooks/useRealtimeTasks";
-import {
-  canopyClockIn,
-  canopyClockOut,
-  useCanopyNetDashboard,
-} from "@/features/worker/hooks/useCanopyNetData";
+import { clockIn, clockOut } from "@/services/attendanceService";
 import {
   currentWorker,
   notifications,
@@ -32,7 +24,7 @@ import { useColorScheme } from "@/features/worker/hooks/use-color-scheme";
 import { Task } from "@/features/worker/types";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import React, { useCallback, useState, useEffect, useRef } from "react";
+import React, { useCallback, useState, useEffect } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   Alert,
@@ -87,19 +79,7 @@ export default function DashboardScreen() {
   const storeTasks = useTaskStore(useShallow(selectTasks));
   const fetchTasksSafe = useTaskStore((s) => s.fetchTasksSafe);
   const [liveNotifications, setLiveNotifications] = useState(notifications);
-  const seenEventKeys = useRef<Set<string>>(new Set());
-  const { lastEvent } = useRealtimeTasks(workerId, {
-    showAlertOnError: false,
-    authToken: token,
-  });
 
-  const {
-    weather: canopyWeather,
-    sections: canopySections,
-    loading: canopyLoading,
-    refresh: refreshCanopy,
-  } = useCanopyNetDashboard();
-  const canopyAuth = useCanopyNetAuth();
   const [attendanceBusy, setAttendanceBusy] = useState(false);
 
   // Calculate weekly progress and today's stats from backend tasks
@@ -243,15 +223,6 @@ export default function DashboardScreen() {
   // Recalculate when another screen updates a task
   useEffect(() => {
     const handler = (updated: Task) => {
-      try {
-        // eslint-disable-next-line no-console
-        console.debug(
-          "[Dashboard] received taskUpdated",
-          updated.id,
-          updated.status,
-          updated.progress,
-        );
-      } catch (e) {}
       // Merge updated task into current activeTasks for immediate feedback
       setActiveTasks((prev) => {
         const exists = prev.some((t) => t.id === updated.id);
@@ -289,42 +260,20 @@ export default function DashboardScreen() {
     return () => taskEvents.off("taskUpdated", handler);
   }, [calculateProgressAndStats]);
 
-  useEffect(() => {
-    if (!lastEvent) return;
-    const key = `${lastEvent.type}:${lastEvent.task.id}:${lastEvent.task.assignedTime}`;
-    if (seenEventKeys.current.has(key)) return;
-    seenEventKeys.current.add(key);
-
-    const isUpdate = lastEvent.type === "taskUpdated";
-    const item = {
-      id: `notif-${Date.now()}-${lastEvent.task.id}`,
-      type: isUpdate ? "reminder" : "task_assigned",
-      title: lastEvent.task.title || "Task",
-      message: isUpdate
-        ? "Updated by supervisor"
-        : "New task assigned to you",
-      timestamp: new Date().toISOString(),
-      read: false,
-      taskId: String(lastEvent.task.id),
-    } as const;
-
-    setLiveNotifications((prev) => [item, ...prev].slice(0, 50));
-  }, [lastEvent]);
-
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    Promise.all([calculateProgressAndStats(), refreshCanopy()]).finally(() => {
+    Promise.resolve(calculateProgressAndStats()).finally(() => {
       setTimeout(() => setRefreshing(false), 500);
     });
-  }, [calculateProgressAndStats, refreshCanopy]);
+  }, [calculateProgressAndStats]);
 
-  const handleCanopyClockIn = async () => {
+  const handleClockIn = async () => {
     if (!workerId) return;
     setAttendanceBusy(true);
     try {
-      await canopyClockIn(workerId);
-      await refreshCanopy();
-      Alert.alert('Clocked in', 'CanopyNet attendance recorded.');
+      const result = await clockIn(workerId);
+      if (!result.success) throw new Error(result.error || 'Clock-in failed');
+      Alert.alert('Clocked in', 'Attendance recorded.');
     } catch (err) {
       Alert.alert('Attendance', err instanceof Error ? err.message : 'Clock-in failed');
     } finally {
@@ -332,13 +281,13 @@ export default function DashboardScreen() {
     }
   };
 
-  const handleCanopyClockOut = async () => {
+  const handleClockOut = async () => {
     if (!workerId) return;
     setAttendanceBusy(true);
     try {
-      await canopyClockOut(workerId);
-      await refreshCanopy();
-      Alert.alert('Clocked out', 'CanopyNet attendance recorded.');
+      const result = await clockOut(workerId);
+      if (!result.success) throw new Error(result.error || 'Clock-out failed');
+      Alert.alert('Clocked out', 'Attendance recorded.');
     } catch (err) {
       Alert.alert('Attendance', err instanceof Error ? err.message : 'Clock-out failed');
     } finally {
@@ -788,66 +737,26 @@ export default function DashboardScreen() {
           </Card>
         </View>
 
-        {/* CanopyNet field data */}
-        <View style={styles.canopyTitleRow}>
-          <Image source={CANOPYNET_ICON} style={styles.canopyTitleIcon} resizeMode="contain" />
-          <Text style={[styles.sectionTitle, { color: colors.text, paddingHorizontal: 0 }]}>
-            CanopyNet Field Data
-          </Text>
-        </View>
+        {/* Attendance */}
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Attendance</Text>
         <Card variant="elevated" style={styles.canopyCard}>
-          {canopyLoading && !canopyWeather ? (
-            <Text style={{ color: colors.textSecondary }}>Loading sensors…</Text>
-          ) : (
-            <>
-              {canopyWeather ? (
-                <View style={styles.canopyWeatherRow}>
-                  <IconSymbol name="cloud.sun.fill" size={22} color={colors.primary} />
-                  <View style={styles.canopyWeatherInfo}>
-                    <Text style={[styles.canopyWeatherTitle, { color: colors.text }]}>
-                      {canopyWeather.device || 'Weather station'}
-                    </Text>
-                    <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
-                      {[canopyWeather.windSpeed, canopyWeather.rainRate, canopyWeather.windDirection]
-                        .filter(Boolean)
-                        .join(' · ') || 'Live station data'}
-                    </Text>
-                  </View>
-                </View>
-              ) : null}
-              <View style={styles.canopyMetaRow}>
-                {canopySections.slice(0, 4).map((s) => (
-                  <View key={s.key} style={styles.canopyMetaItem}>
-                    <Text style={[styles.canopyMetaValue, { color: colors.text }]}>
-                      {s.status === 'ok' ? s.count : '—'}
-                    </Text>
-                    <Text style={[styles.canopyMetaLabel, { color: colors.textMuted }]}>
-                      {s.label}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-              <View style={styles.attendanceRow}>
-                <TouchableOpacity
-                  style={[styles.attendanceBtn, { backgroundColor: colors.primary }]}
-                  onPress={handleCanopyClockIn}
-                  disabled={attendanceBusy}
-                >
-                  <Text style={styles.attendanceBtnText}>Clock In</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.attendanceBtn, { backgroundColor: colors.warning }]}
-                  onPress={handleCanopyClockOut}
-                  disabled={attendanceBusy}
-                >
-                  <Text style={styles.attendanceBtnText}>Clock Out</Text>
-                </TouchableOpacity>
-              </View>
-            </>
-          )}
+          <View style={styles.attendanceRow}>
+            <TouchableOpacity
+              style={[styles.attendanceBtn, { backgroundColor: colors.primary }]}
+              onPress={handleClockIn}
+              disabled={attendanceBusy}
+            >
+              <Text style={styles.attendanceBtnText}>Clock In</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.attendanceBtn, { backgroundColor: colors.warning }]}
+              onPress={handleClockOut}
+              disabled={attendanceBusy}
+            >
+              <Text style={styles.attendanceBtnText}>Clock Out</Text>
+            </TouchableOpacity>
+          </View>
         </Card>
-
-        <CanopyNetLoginCard auth={canopyAuth} onAuthChange={refreshCanopy} />
 
         {/* --- ACTIVE TASKS SECTION --- */}
         <View style={styles.sectionHeader}>
@@ -859,7 +768,7 @@ export default function DashboardScreen() {
           >
             Current Jobs
           </Text>
-          <TouchableOpacity onPress={() => router.push("/worker/tasks")}>
+          <TouchableOpacity onPress={() => router.push("/tasks")}>
             <Text style={[styles.seeAll, { color: colors.primary }]}>
               See All
             </Text>
@@ -870,7 +779,7 @@ export default function DashboardScreen() {
           <TouchableOpacity
             key={task.id}
             onPress={() =>
-              router.push({ pathname: "/worker/task-detail", params: { id: task.id } })
+              router.push({ pathname: "/task-detail", params: { id: task.id } })
             }
           >
             <Card
@@ -1065,54 +974,10 @@ const styles = StyleSheet.create({
   statValue: { fontSize: FontSizes.xxl, fontWeight: FontWeights.bold },
   statLabel: { fontSize: FontSizes.sm },
 
-  canopyTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: Spacing.lg,
-  },
-  canopyTitleIcon: {
-    width: 24,
-    height: 24,
-  },
   canopyCard: {
     marginHorizontal: Spacing.lg,
     marginBottom: Spacing.lg,
     padding: Spacing.md,
-  },
-  canopyWeatherRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  canopyWeatherInfo: { flex: 1 },
-  canopyWeatherTitle: {
-    fontSize: FontSizes.md,
-    fontWeight: FontWeights.bold,
-  },
-  canopyMetaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  canopyMetaItem: {
-    flex: 1,
-    minWidth: '40%',
-    alignItems: 'center',
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    backgroundColor: 'rgba(0,0,0,0.03)',
-  },
-  canopyMetaValue: {
-    fontSize: FontSizes.lg,
-    fontWeight: FontWeights.bold,
-  },
-  canopyMetaLabel: {
-    fontSize: FontSizes.xs,
-    textAlign: 'center',
-    marginTop: 2,
   },
   attendanceRow: {
     flexDirection: 'row',

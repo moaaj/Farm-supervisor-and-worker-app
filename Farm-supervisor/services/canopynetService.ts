@@ -21,7 +21,7 @@ export interface CanopyNetResponse<T = unknown> {
   [key: string]: unknown;
 }
 
-type CanopyNetRequestOptions = RequestInit & {
+type CanopyNetRequestOptions = Omit<RequestInit, 'body'> & {
   body?: unknown;
   /** When true, backend attaches CanopyNet JWT (server-side). */
   auth?: boolean;

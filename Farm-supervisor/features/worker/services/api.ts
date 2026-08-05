@@ -5,8 +5,6 @@
 
 import { loginWithBackend } from '@/features/worker/services/auth/authService';
 import { ApiError, apiRequest, setClientToken } from '@/features/worker/services/http/apiClient';
-import * as FileSystem from 'expo-file-system/legacy';
-import { Platform } from 'react-native';
 
 let authToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
@@ -51,28 +49,6 @@ const apiCall = async (endpoint: string, options: RequestInit = {}): Promise<any
   }
 };
 
-async function imageUriToBase64(photoUri: string): Promise<string> {
-  if (photoUri.startsWith('data:')) return photoUri;
-
-  if (Platform.OS === 'web') {
-    const response = await fetch(photoUri);
-    const blob = await response.blob();
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Failed to read image for upload'));
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  const base64 = await FileSystem.readAsStringAsync(photoUri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  const ext = photoUri.split('.').pop()?.toLowerCase() || 'jpeg';
-  const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
-  return `data:${mime};base64,${base64}`;
-}
-
 type TaskListParams = {
   status?: string;
   category?: string;
@@ -80,11 +56,6 @@ type TaskListParams = {
   page?: number;
   limit?: number;
   fetchAll?: boolean;
-};
-
-type PhotoListParams = {
-  page?: number;
-  limit?: number;
 };
 
 // ============ AUTH API (optional helpers; AuthContext talks directly to /workers) ============
@@ -159,59 +130,6 @@ export const tasksAPI = {
   }),
 
   delete: (id: string) => apiCall(`/tasks/${id}`, { method: 'DELETE' }),
-};
-
-// ============ PHOTOS API ============
-export const photosAPI = {
-  /** POST /api/tasks/:id/photos — JSON body with base64 imageUri (Farm-supervisor backend). */
-  upload: async (
-    photoUri: string,
-    taskId: string,
-    caption?: string,
-    latitude?: number,
-    longitude?: number,
-    options?: {
-      workerId?: string;
-      workerName?: string;
-      aiResult?: { verified?: boolean; confidence?: number };
-      gpsVerified?: boolean;
-      gpsDistance?: number | null;
-    },
-  ) => {
-    const imageUri = await imageUriToBase64(photoUri);
-    const hasGps = latitude !== undefined && longitude !== undefined;
-
-    return apiCall(`/tasks/${taskId}/photos`, {
-      method: 'POST',
-      body: JSON.stringify({
-        imageUri,
-        caption: caption || '',
-        workerId: options?.workerId ?? null,
-        workerName: options?.workerName ?? null,
-        aiResult: options?.aiResult,
-        gpsVerified: options?.gpsVerified ?? (hasGps ? true : undefined),
-        gpsDistance: options?.gpsDistance ?? undefined,
-      }),
-    });
-  },
-
-  getByTask: (taskId: string, params?: PhotoListParams) => {
-    const sp = new URLSearchParams();
-    if (params?.page) sp.append('page', String(params.page));
-    sp.append('limit', String(params?.limit ?? 20));
-    const query = sp.toString() ? `?${sp.toString()}` : '';
-    return apiCall(`/tasks/${taskId}/photos${query}`);
-  },
-
-  getByWorker: (workerId: string, params?: PhotoListParams) => {
-    const sp = new URLSearchParams();
-    if (params?.page) sp.append('page', String(params.page));
-    sp.append('limit', String(params?.limit ?? 20));
-    const query = sp.toString() ? `?${sp.toString()}` : '';
-    return apiCall(`/workers/${workerId}/photos${query}`);
-  },
-
-  getById: (id: string) => apiCall(`/photos/${id}`),
 };
 
 // ============ LOCATIONS API ============
@@ -382,7 +300,6 @@ export default {
   auth: authAPI,
   tasks: tasksAPI,
   jobs: jobsAPI,
-  photos: photosAPI,
   locations: locationsAPI,
   ai: aiAPI,
   chatbot: chatbotAPI,

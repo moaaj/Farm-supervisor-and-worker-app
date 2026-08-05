@@ -417,7 +417,7 @@ export default function MapScreen() {
                     <TouchableOpacity
                       key={task.id}
                       style={[styles.taskItem, { backgroundColor: colors.backgroundSecondary }]}
-                      onPress={() => router.push({ pathname: '/worker/task-detail', params: { id: task.id } })}
+                      onPress={() => router.push({ pathname: '/task-detail', params: { id: task.id } })}
                     >
                       <View style={styles.taskItemContent}>
                         <Text style={[styles.taskItemTitle, { color: colors.text }]}>

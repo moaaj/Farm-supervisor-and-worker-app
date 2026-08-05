@@ -6,6 +6,7 @@ import { ActivityIndicator, LogBox, StyleSheet, View } from 'react-native';
 import 'react-native-reanimated';
 
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { AuthProvider as WorkerAuthBridge } from '@/features/worker/contexts/AuthContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 // Emitted by expo-router / React Navigation 7 internals during tab
@@ -95,21 +96,14 @@ function RootLayoutNav() {
           }} 
         />
         <Stack.Screen 
+          name="task-detail" 
+          options={{ 
+            headerShown: false,
+            gestureEnabled: true,
+          }} 
+        />
+        <Stack.Screen 
           name="reports" 
-          options={{ 
-            headerShown: false,
-            gestureEnabled: true,
-          }} 
-        />
-        <Stack.Screen 
-          name="ai-recommendations" 
-          options={{ 
-            headerShown: false,
-            gestureEnabled: true,
-          }} 
-        />
-        <Stack.Screen 
-          name="ai-chat" 
           options={{ 
             headerShown: false,
             gestureEnabled: true,
@@ -161,7 +155,9 @@ function RootLayoutNav() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootLayoutNav />
+      <WorkerAuthBridge>
+        <RootLayoutNav />
+      </WorkerAuthBridge>
     </AuthProvider>
   );
 }

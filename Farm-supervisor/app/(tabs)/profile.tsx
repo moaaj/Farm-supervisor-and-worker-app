@@ -26,7 +26,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function ProfileScreen() {
-  const { user, logout, updateUser, getToken, isLoading: authLoading } = useAuth();
+  const { user, role, logout, updateUser, getToken, isLoading: authLoading } = useAuth();
+  const isWorker = role === 'worker';
+  const idLabel = isWorker ? 'Employee ID' : 'Supervisor ID';
   const router = useRouter();
   
   // Edit profile state
@@ -65,9 +67,18 @@ export default function ProfileScreen() {
   });
   const [statsLoading, setStatsLoading] = useState(true);
 
-  // Load profile stats
+  // Load profile stats — workers only see their own task count (no roster/area access)
   const loadProfileStats = useCallback(async () => {
     try {
+      if (isWorker) {
+        const tasksRes = await fetchTasks({});
+        const tasksToday = tasksRes.success && tasksRes.data
+          ? tasksRes.data.filter((t) => t.status === 'Pending' || t.status === 'In Progress').length
+          : 0;
+        setProfileStats({ tasksToday, workers: 0, areas: 0 });
+        return;
+      }
+
       const [tasksRes, workersRes, areasRes] = await Promise.all([
         fetchTasks({}),
         fetchWorkers(),
@@ -99,7 +110,7 @@ export default function ProfileScreen() {
     } finally {
       setStatsLoading(false);
     }
-  }, []);
+  }, [isWorker]);
 
   // Load stats on mount
   useEffect(() => {
@@ -566,7 +577,7 @@ const renderPrivacyModal = () => (
             return;
           }
         } catch (apiError) {
-          console.log('API update failed, saving locally:', apiError);
+          // Fall through to local save below.
         }
       }
 
@@ -779,13 +790,13 @@ const renderPrivacyModal = () => (
           </View>
 
           <View style={styles.formGroup}>
-            <Text style={styles.formLabel}>Supervisor ID</Text>
+            <Text style={styles.formLabel}>{idLabel}</Text>
             <TextInput
               style={[styles.formInput, styles.formInputDisabled]}
               value={user?.supervisorId || ''}
               editable={false}
             />
-            <Text style={styles.formHint}>Supervisor ID cannot be changed</Text>
+            <Text style={styles.formHint}>{idLabel} cannot be changed</Text>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -890,7 +901,7 @@ const renderPrivacyModal = () => (
   </Text>
 
   <Text style={styles.supervisorIdTextClean}>
-    Supervisor ID: {user?.supervisorId || 'SUP-001'}
+    {idLabel}: {user?.supervisorId || (isWorker ? 'WRK-001' : 'SUP-001')}
   </Text>
 </View>
 
@@ -903,22 +914,26 @@ const renderPrivacyModal = () => (
             <Text style={styles.statValue}>
               {statsLoading ? '-' : profileStats.tasksToday}
             </Text>
-            <Text style={styles.statLabel}>Tasks Today</Text>
+            <Text style={styles.statLabel}>{isWorker ? 'My Tasks' : 'Tasks Today'}</Text>
           </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>
-              {statsLoading ? '-' : profileStats.workers}
-            </Text>
-            <Text style={styles.statLabel}>Workers</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>
-              {statsLoading ? '-' : profileStats.areas}
-            </Text>
-            <Text style={styles.statLabel}>Areas</Text>
-          </View>
+          {!isWorker && (
+            <>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>
+                  {statsLoading ? '-' : profileStats.workers}
+                </Text>
+                <Text style={styles.statLabel}>Workers</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>
+                  {statsLoading ? '-' : profileStats.areas}
+                </Text>
+                <Text style={styles.statLabel}>Areas</Text>
+              </View>
+            </>
+          )}
         </View>
 
         {/* Profile Information */}
@@ -937,8 +952,8 @@ const renderPrivacyModal = () => (
             />
             <ProfileItem
               icon="number"
-              title="Supervisor ID"
-              value={user?.supervisorId || 'SUP-001'}
+              title={idLabel}
+              value={user?.supervisorId || (isWorker ? 'WRK-001' : 'SUP-001')}
             />
             <ProfileItem
               icon="phone.fill"

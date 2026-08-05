@@ -42,6 +42,8 @@ export function filterTasks(
 
 export const getStatusColor = (status: string) => {
   switch (status) {
+    case 'Verified':
+      return '#00897B';
     case 'Completed':
       return '#4CAF50';
     case 'In Progress':
@@ -73,7 +75,7 @@ export const getTaskProgressPercent = (task: Task): number =>
     0,
     Math.min(
       100,
-      task.status === 'Completed'
+      task.status === 'Completed' || task.status === 'Verified'
         ? 100
         : task.status === 'Pending'
           ? 0

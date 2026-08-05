@@ -1,21 +1,24 @@
 import { API_BASE_URL } from '@/config/api';
 import { getAuthHeaders, parseApiJson } from '@/services/authenticatedFetch';
+import { canopyNetAPI } from '@/services/canopynetService';
+import { fetchWorkers as fetchCanopyWorkers } from '@/services/workerService';
+import { AuthStorage } from '@/utils/storage';
 
 const TASKS_API = `${API_BASE_URL}/tasks`;
+const TASK_WORKERS_API = `${API_BASE_URL}/task-workers`;
+const AREAS_API = `${API_BASE_URL}/areas`;
 
-const NO_CACHE_HEADERS = {
-  'Cache-Control': 'no-cache',
-  Pragma: 'no-cache',
-} as const;
-
-// Types
+// Types — kept in the app's original shape so existing screens/hooks don't
+// need to change. taskService is the adapter between this shape and the
+// real CanopyNet task schema (title/type/workNature/status/progress/
+// targetAreaId/blockId/workDivisionId/createdById).
 export interface Task {
   id: number;
   title: string;
   description: string;
   task_type: string;
   task_subtype: string | null;
-  status: 'Pending' | 'In Progress' | 'Completed' | 'Cancelled';
+  status: 'Pending' | 'In Progress' | 'Completed' | 'Verified' | 'Cancelled';
   priority: 'Low' | 'Medium' | 'High';
   assigned_to_id: number | null;
   assigned_to_name: string | null;
@@ -100,8 +103,199 @@ export interface ApiResponse<T> {
   };
 }
 
+const WORK_DIVISION_FALLBACK_ID = 1;
+
+async function currentUserId(): Promise<number | null> {
+  const user = await AuthStorage.getUserData();
+  return user?.id ?? null;
+}
+
+/** CanopyNet expects a full ISO date-time string; the form only collects a plain date. */
+function toIsoDateTime(dateStr: string, endOfDay = false): string {
+  if (!dateStr) return dateStr;
+  if (dateStr.includes('T')) return dateStr;
+  const time = endOfDay ? '23:59:59.999Z' : '08:00:00.000Z';
+  return `${dateStr}T${time}`;
+}
+
+/** Read the backend's real error/message out of a failed response instead of a generic string. */
+async function errorFromResponse(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await parseApiJson<ApiResponse<unknown>>(response);
+    return new Error(body?.error || body?.message || fallback);
+  } catch {
+    return new Error(fallback);
+  }
+}
+
+type NameMaps = {
+  blockNames?: Map<number, string>;
+  areaNames?: Map<number, string>;
+};
+
+/** Map a real CanopyNet task object into the app's existing Task shape. */
+function fromCanopyTask(
+  ct: any,
+  assignment?: { workerId: number | null; workerName: string | null },
+  names?: NameMaps,
+): Task {
+  const blockId = ct?.blockId ?? null;
+  const areaId = ct?.targetAreaId ?? null;
+  return {
+    id: Number(ct?.id),
+    title: String(ct?.title || ''),
+    description: String(ct?.workNature || ct?.type || ''),
+    task_type: String(ct?.type || 'General Work'),
+    task_subtype: ct?.workNature ? String(ct.workNature) : null,
+    status: (ct?.status as Task['status']) || 'Pending',
+    priority: 'Medium',
+    assigned_to_id: assignment?.workerId ?? null,
+    assigned_to_name: assignment?.workerName ?? null,
+    start_date: ct?.startDate || '',
+    end_date: ct?.endDate || '',
+    progress: Number.isFinite(Number(ct?.progress)) ? Number(ct.progress) : 0,
+    area_id: areaId,
+    area_name: areaId != null ? names?.areaNames?.get(Number(areaId)) ?? null : null,
+    asset_id: blockId,
+    asset_name: blockId != null ? names?.blockNames?.get(Number(blockId)) ?? null : null,
+    created_by: ct?.createdById != null ? String(ct.createdById) : '',
+    created_at: ct?.createdAt || '',
+    updated_at: ct?.updatedAt || '',
+  };
+}
+
+type Assignment = { workerId: number | null; workerName: string | null };
+
+// CanopyNet has no bulk task-worker-assignment listing endpoint, so fetchTasks()
+// has to look up each task's assignment individually. Cache those lookups briefly
+// so a refresh doesn't re-fire one request per task every time.
+const ASSIGNMENT_CACHE_TTL_MS = 30 * 1000;
+const assignmentCache = new Map<number, { assignment: Assignment; fetchedAt: number }>();
+
+function setAssignmentCache(taskId: number, assignment: Assignment): void {
+  assignmentCache.set(taskId, { assignment, fetchedAt: Date.now() });
+}
+
+function invalidateAssignmentCache(taskId: number): void {
+  assignmentCache.delete(taskId);
+}
+
+// blockId->name, areaId->name and workerId->name are resolved from separate
+// CanopyNet resources (bare tasks only carry the IDs) and change far less
+// often than task assignments, so a longer-lived cache is fine here.
+const REFERENCE_CACHE_TTL_MS = 5 * 60 * 1000;
+let blockNameCache: { map: Map<number, string>; fetchedAt: number } | null = null;
+let areaNameCache: { map: Map<number, string>; fetchedAt: number } | null = null;
+let workerNameCache: { map: Map<number, string>; fetchedAt: number } | null = null;
+
+function asRecord(value: unknown): Record<string, any> {
+  return value && typeof value === 'object' ? (value as Record<string, any>) : {};
+}
+
+/**
+ * blockId -> block name. CanopyNet has no single GET /api/blocks/{id} — the
+ * app's `/api/canopynet/blocks` proxy already aggregates every phase's blocks
+ * into one flat list (same source the create-task Phase/Block picker uses),
+ * so reuse it here instead of re-implementing the phase/block fan-out.
+ */
+async function getBlockNameMap(): Promise<Map<number, string>> {
+  if (blockNameCache && Date.now() - blockNameCache.fetchedAt < REFERENCE_CACHE_TTL_MS) {
+    return blockNameCache.map;
+  }
+  try {
+    const rawBlocks = await canopyNetAPI.getBlocks();
+    const map = new Map<number, string>();
+    (Array.isArray(rawBlocks) ? rawBlocks : []).forEach((b) => {
+      const rec = asRecord(b);
+      const id = Number(rec.id);
+      if (Number.isFinite(id)) {
+        map.set(id, String(rec.name ?? rec.blockname ?? rec.block_name ?? `Block ${id}`));
+      }
+    });
+    blockNameCache = { map, fetchedAt: Date.now() };
+    return map;
+  } catch {
+    return blockNameCache?.map ?? new Map();
+  }
+}
+
+/** areaId -> area name, via CanopyNet's separate /api/areas resource. */
+async function getAreaNameMap(): Promise<Map<number, string>> {
+  if (areaNameCache && Date.now() - areaNameCache.fetchedAt < REFERENCE_CACHE_TTL_MS) {
+    return areaNameCache.map;
+  }
+  try {
+    const response = await fetch(AREAS_API, { headers: await getAuthHeaders() });
+    const result = await parseApiJson<ApiResponse<any[]>>(response);
+    const rows = Array.isArray(result?.data) ? result.data : [];
+    const map = new Map<number, string>();
+    rows.forEach((a) => {
+      const rec = asRecord(a);
+      const id = Number(rec.id);
+      if (Number.isFinite(id)) map.set(id, String(rec.name ?? `Area ${id}`));
+    });
+    areaNameCache = { map, fetchedAt: Date.now() };
+    return map;
+  } catch {
+    return areaNameCache?.map ?? new Map();
+  }
+}
+
+/**
+ * workerId -> worker name. CanopyNet's TaskWorkerAssignmentResponse only
+ * returns { id, taskId, workerId } — no embedded name — so resolve it
+ * against the worker list, same idea as the block/area maps above.
+ */
+async function getWorkerNameMap(): Promise<Map<number, string>> {
+  if (workerNameCache && Date.now() - workerNameCache.fetchedAt < REFERENCE_CACHE_TTL_MS) {
+    return workerNameCache.map;
+  }
+  try {
+    const response = await fetchCanopyWorkers();
+    const map = new Map<number, string>();
+    (response.data ?? []).forEach((w) => {
+      if (Number.isFinite(w.id)) map.set(w.id, w.name);
+    });
+    workerNameCache = { map, fetchedAt: Date.now() };
+    return map;
+  } catch {
+    return workerNameCache?.map ?? new Map();
+  }
+}
+
+/** Best-effort lookup of who a CanopyNet task is assigned to (separate junction resource). */
+async function fetchAssignment(taskId: number): Promise<Assignment> {
+  const cached = assignmentCache.get(taskId);
+  if (cached && Date.now() - cached.fetchedAt < ASSIGNMENT_CACHE_TTL_MS) {
+    return cached.assignment;
+  }
+  try {
+    const response = await fetch(`${TASK_WORKERS_API}/task/${taskId}`, {
+      headers: await getAuthHeaders(),
+    });
+    const result = await parseApiJson<ApiResponse<any[]>>(response);
+    const rows = Array.isArray(result?.data) ? result.data : [];
+    const first = rows[0];
+    let assignment: Assignment = { workerId: null, workerName: null };
+    if (first) {
+      const workerId = first?.workerId ?? first?.worker_id ?? null;
+      let workerName = first?.workerName ?? first?.worker_name ?? first?.name ?? null;
+      // CanopyNet doesn't embed a name on the assignment record itself — resolve it.
+      if (!workerName && workerId != null) {
+        const workerNames = await getWorkerNameMap();
+        workerName = workerNames.get(Number(workerId)) ?? null;
+      }
+      assignment = { workerId, workerName };
+    }
+    setAssignmentCache(taskId, assignment);
+    return assignment;
+  } catch {
+    return { workerId: null, workerName: null };
+  }
+}
+
 // ============ FETCH ALL TASKS ============
-export const fetchTasks = async (params?: {
+export const fetchTasks = async (_params?: {
   status?: string;
   priority?: string;
   area?: string;
@@ -110,22 +304,21 @@ export const fetchTasks = async (params?: {
   offset?: number;
 }): Promise<ApiResponse<Task[]>> => {
   try {
-    const queryParams = new URLSearchParams();
-    if (params?.status) queryParams.append('status', params.status);
-    if (params?.priority) queryParams.append('priority', params.priority);
-    if (params?.area) queryParams.append('area', params.area);
-    if (params?.search) queryParams.append('search', params.search);
-    if (params?.limit) queryParams.append('limit', params.limit.toString());
-    if (params?.offset) queryParams.append('offset', params.offset.toString());
-
-    const url = `${TASKS_API}?${queryParams.toString()}`;
-    const response = await fetch(url, { headers: NO_CACHE_HEADERS });
-
+    const response = await fetch(TASKS_API, { headers: await getAuthHeaders() });
     if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to fetch tasks');
+      throw await errorFromResponse(response, 'Failed to fetch tasks');
     }
-
-    return await parseApiJson<ApiResponse<Task[]>>(response);
+    const result = await parseApiJson<ApiResponse<any[]>>(response);
+    const rawTasks = Array.isArray(result?.data) ? result.data : [];
+    const [assignments, blockNames, areaNames] = await Promise.all([
+      Promise.all(rawTasks.map((t) => fetchAssignment(Number(t?.id)))),
+      getBlockNameMap(),
+      getAreaNameMap(),
+    ]);
+    const tasks = rawTasks.map((t, i) =>
+      fromCanopyTask(t, assignments[i], { blockNames, areaNames }),
+    );
+    return { success: true, data: tasks };
   } catch (error) {
     console.error('Fetch tasks error:', error);
     return {
@@ -138,13 +331,18 @@ export const fetchTasks = async (params?: {
 // ============ FETCH SINGLE TASK ============
 export const fetchTask = async (id: number): Promise<ApiResponse<Task>> => {
   try {
-    const response = await fetch(`${TASKS_API}/${id}`, { headers: NO_CACHE_HEADERS });
-
+    const response = await fetch(`${TASKS_API}/${id}`, { headers: await getAuthHeaders() });
     if (!response.ok && response.status !== 304) {
-      throw new Error('Failed to fetch task');
+      throw await errorFromResponse(response, 'Failed to fetch task');
     }
-
-    return await parseApiJson<ApiResponse<Task>>(response);
+    const result = await parseApiJson<ApiResponse<any>>(response);
+    if (!result?.data) return { success: false, error: 'Task not found' };
+    const [assignment, blockNames, areaNames] = await Promise.all([
+      fetchAssignment(id),
+      getBlockNameMap(),
+      getAreaNameMap(),
+    ]);
+    return { success: true, data: fromCanopyTask(result.data, assignment, { blockNames, areaNames }) };
   } catch (error) {
     console.error('Fetch task error:', error);
     return {
@@ -157,34 +355,53 @@ export const fetchTask = async (id: number): Promise<ApiResponse<Task>> => {
 // ============ CREATE TASK ============
 export const createTask = async (payload: CreateTaskPayload): Promise<ApiResponse<Task>> => {
   try {
-    const idempotencyKey =
-      payload.clientRequestId ||
-      `task-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    console.log("[taskService] createTask request", {
-      idempotencyKey,
+    const userId = (await currentUserId()) ?? 0;
+    const body = {
       title: payload.title,
-      assignedToId: payload.assignedToId,
-    });
+      type: payload.taskType,
+      workNature: payload.taskSubtype || payload.taskType,
+      targetAreaId: null,
+      blockId: payload.areaId ?? null,
+      status: 'Pending',
+      progress: 0,
+      startDate: toIsoDateTime(payload.startDate),
+      endDate: toIsoDateTime(payload.endDate, true),
+      createdById: userId,
+      workDivisionId: WORK_DIVISION_FALLBACK_ID,
+    };
+
     const response = await fetch(TASKS_API, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Idempotency-Key': idempotencyKey,
-      },
-      body: JSON.stringify({ ...payload, clientRequestId: idempotencyKey }),
+      headers: await getAuthHeaders(),
+      body: JSON.stringify(body),
     });
-    
+
     if (!response.ok) {
-      throw new Error('Failed to create task');
+      throw await errorFromResponse(response, 'Failed to create task');
     }
-    
-    const data = await response.json();
-    console.log("[taskService] createTask response", {
-      idempotencyKey,
-      success: data?.success,
-      taskId: data?.data?.id,
-    });
-    return data;
+
+    const result = await parseApiJson<ApiResponse<any>>(response);
+    if (!result?.data) {
+      return { success: false, error: result?.error || result?.message || 'Task creation failed' };
+    }
+
+    let assignment: Assignment = { workerId: null, workerName: null };
+    if (payload.assignedToId) {
+      try {
+        await fetch(TASK_WORKERS_API, {
+          method: 'POST',
+          headers: await getAuthHeaders(),
+          body: JSON.stringify({ taskId: result.data.id, workerId: payload.assignedToId }),
+        });
+        assignment = { workerId: payload.assignedToId, workerName: payload.assignedToName ?? null };
+        setAssignmentCache(Number(result.data.id), assignment);
+      } catch (assignError) {
+        console.error('Assign worker to task error:', assignError);
+      }
+    }
+
+    const [blockNames, areaNames] = await Promise.all([getBlockNameMap(), getAreaNameMap()]);
+    return { success: true, data: fromCanopyTask(result.data, assignment, { blockNames, areaNames }) };
   } catch (error) {
     console.error('Create task error:', error);
     return {
@@ -195,21 +412,37 @@ export const createTask = async (payload: CreateTaskPayload): Promise<ApiRespons
 };
 
 // ============ UPDATE TASK ============
-export const updateTask = async (id: number, payload: Partial<CreateTaskPayload>): Promise<ApiResponse<Task>> => {
+export const updateTask = async (
+  id: number,
+  payload: Partial<CreateTaskPayload>,
+): Promise<ApiResponse<Task>> => {
   try {
+    const body: Record<string, unknown> = {};
+    if (payload.title !== undefined) body.title = payload.title;
+    if (payload.taskType !== undefined) body.type = payload.taskType;
+    if (payload.taskSubtype !== undefined) body.workNature = payload.taskSubtype;
+    if (payload.areaId !== undefined) body.blockId = payload.areaId;
+    if (payload.startDate !== undefined) body.startDate = toIsoDateTime(payload.startDate);
+    if (payload.endDate !== undefined) body.endDate = toIsoDateTime(payload.endDate, true);
+
     const response = await fetch(`${TASKS_API}/${id}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
+      headers: await getAuthHeaders(),
+      body: JSON.stringify(body),
     });
-    
+
     if (!response.ok) {
-      throw new Error('Failed to update task');
+      throw await errorFromResponse(response, 'Failed to update task');
     }
-    
-    return await response.json();
+
+    const result = await parseApiJson<ApiResponse<any>>(response);
+    if (!result?.data) return { success: false, error: 'Task update failed' };
+    const [assignment, blockNames, areaNames] = await Promise.all([
+      fetchAssignment(id),
+      getBlockNameMap(),
+      getAreaNameMap(),
+    ]);
+    return { success: true, data: fromCanopyTask(result.data, assignment, { blockNames, areaNames }) };
   } catch (error) {
     console.error('Update task error:', error);
     return {
@@ -226,12 +459,13 @@ export const deleteTask = async (id: number): Promise<ApiResponse<void>> => {
       method: 'DELETE',
       headers: await getAuthHeaders(),
     });
-    
+
     if (!response.ok) {
-      throw new Error('Failed to delete task');
+      throw await errorFromResponse(response, 'Failed to delete task');
     }
-    
-    return await response.json();
+
+    invalidateAssignmentCache(id);
+    return await parseApiJson(response);
   } catch (error) {
     console.error('Delete task error:', error);
     return {
@@ -241,51 +475,31 @@ export const deleteTask = async (id: number): Promise<ApiResponse<void>> => {
   }
 };
 
-// ============ ASSIGN TASK ============
-export const assignTask = async (taskId: number, workerId: number, workerName: string): Promise<ApiResponse<Task>> => {
-  try {
-    const response = await fetch(`${TASKS_API}/${taskId}/assign`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ workerId, workerName }),
-    });
-    
-    if (!response.ok) {
-      throw new Error('Failed to assign task');
-    }
-    
-    return await response.json();
-  } catch (error) {
-    console.error('Assign task error:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
-};
-
 // ============ UPDATE TASK STATUS ============
 export const updateTaskStatus = async (
-  id: number, 
-  status: 'Pending' | 'In Progress' | 'Completed' | 'Cancelled',
-  progress?: number
+  id: number,
+  status: 'Pending' | 'In Progress' | 'Completed' | 'Verified' | 'Cancelled',
+  progress?: number,
 ): Promise<ApiResponse<Task>> => {
   try {
     const response = await fetch(`${TASKS_API}/${id}/status`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: await getAuthHeaders(),
       body: JSON.stringify({ status, progress }),
     });
-    
+
     if (!response.ok) {
-      throw new Error('Failed to update task status');
+      throw await errorFromResponse(response, 'Failed to update task status');
     }
-    
-    return await response.json();
+
+    const result = await parseApiJson<ApiResponse<any>>(response);
+    if (!result?.data) return { success: false, error: 'Status update failed' };
+    const [assignment, blockNames, areaNames] = await Promise.all([
+      fetchAssignment(id),
+      getBlockNameMap(),
+      getAreaNameMap(),
+    ]);
+    return { success: true, data: fromCanopyTask(result.data, assignment, { blockNames, areaNames }) };
   } catch (error) {
     console.error('Update status error:', error);
     return {
@@ -296,105 +510,50 @@ export const updateTaskStatus = async (
 };
 
 // ============ FETCH TASK PHOTOS ============
-export const fetchTaskPhotos = async (taskId: number): Promise<ApiResponse<TaskPhoto[]>> => {
-  try {
-    const response = await fetch(`${TASKS_API}/${taskId}/photos`);
-    if (!response.ok) {
-      throw new Error('Failed to fetch task photos');
-    }
-    return await response.json();
-  } catch (error) {
-    console.error('Fetch task photos error:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
+// Task photos aren't part of the approved CanopyNet API surface — this app
+// no longer has server-side photo storage for tasks.
+export const fetchTaskPhotos = async (_taskId: number): Promise<ApiResponse<TaskPhoto[]>> => {
+  return { success: true, data: [] };
 };
 
 // ============ GET RECOMMENDED WORKERS ============
+// CanopyNet has no worker-recommendation endpoint — callers fall back to
+// the plain worker list (see useCreateTaskForm.ts).
 export const fetchRecommendedWorkers = async (
-  taskType?: string,
-  taskSubtype?: string
+  _taskType?: string,
+  _taskSubtype?: string,
 ): Promise<ApiResponse<Worker[]>> => {
-  try {
-    const params = new URLSearchParams();
-    if (taskType) params.set('taskType', taskType);
-    if (taskSubtype) params.set('taskSubtype', taskSubtype);
-    const url = params.toString()
-      ? `${TASKS_API}/workers/recommend?${params.toString()}`
-      : `${TASKS_API}/workers/recommend`;
-    
-    const response = await fetch(url);
-    
-    if (!response.ok) {
-      throw new Error('Failed to fetch workers');
-    }
-    
-    return await response.json();
-  } catch (error) {
-    console.error('Fetch workers error:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
+  return { success: true, data: [] };
 };
 
 // ============ GET ALL WORKERS ============
 export const fetchWorkers = async (): Promise<ApiResponse<Worker[]>> => {
-  try {
-    const response = await fetch(`${TASKS_API}/data/workers`);
-    
-    if (!response.ok) {
-      throw new Error('Failed to fetch workers');
-    }
-    
-    return await response.json();
-  } catch (error) {
-    console.error('Fetch workers error:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
+  const response = await fetchCanopyWorkers();
+  if (!response.success || !response.data) {
+    return { success: false, error: response.error || 'Failed to fetch workers' };
   }
+  const workers: Worker[] = response.data.map((w) => ({
+    id: w.id,
+    name: w.name,
+    expertise: w.skills?.length ? w.skills : w.position ? [w.position] : [],
+    availability: w.availability || w.status || 'Available',
+    experience: undefined,
+    suitability_score: 0,
+    current_tasks: [],
+    tasksCompleted: w.tasksCompleted ?? 0,
+  }));
+  return { success: true, data: workers };
 };
 
 // ============ GET ALL AREAS ============
+// The task-creation form now selects Phase → Block (CanopyNet) directly;
+// this remains only so older callers don't crash if invoked.
 export const fetchAreas = async (): Promise<ApiResponse<Area[]>> => {
-  try {
-    const response = await fetch(`${TASKS_API}/data/areas`);
-    
-    if (!response.ok) {
-      throw new Error('Failed to fetch areas');
-    }
-    
-    return await response.json();
-  } catch (error) {
-    console.error('Fetch areas error:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
+  return { success: true, data: [] };
 };
 
 // ============ GET ALL ASSETS ============
+// Asset/equipment management has been removed from the app.
 export const fetchAssets = async (): Promise<ApiResponse<Asset[]>> => {
-  try {
-    const response = await fetch(`${TASKS_API}/data/assets`);
-    
-    if (!response.ok) {
-      throw new Error('Failed to fetch assets');
-    }
-    
-    return await response.json();
-  } catch (error) {
-    console.error('Fetch assets error:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
+  return { success: true, data: [] };
 };
-

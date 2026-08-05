@@ -1,29 +1,16 @@
 import { tasks as mockTasks } from '@/features/worker/data/mockData';
 import { useAuth } from '@/features/worker/contexts/AuthContext';
-import { useRealtimeTasks } from '@/features/worker/hooks/useRealtimeTasks';
 import { taskEvents } from '@/features/worker/services/events';
-import {
-  realtimePayloadToTask,
-  selectTasks,
-  useTaskStore,
-} from '@/features/worker/stores/taskStore';
-import { RealtimeTaskItem, Task } from '@/features/worker/types';
+import { selectTasks, useTaskStore } from '@/features/worker/stores/taskStore';
+import { Task } from '@/features/worker/types';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
-function realtimeToTask(r: RealtimeTaskItem): Task {
-  return realtimePayloadToTask({
-    id: r.id,
-    title: r.title,
-    description: r.description,
-    created_at: r.assignedTime,
-    updated_at: r.assignedTime,
-  });
-}
-
 /**
- * Orchestrates worker task list: Zustand store + REST fetch + realtime + local events.
+ * Orchestrates worker task list: Zustand store + REST fetch (polled every 30s
+ * while focused) + local cross-screen events. Task delivery is REST-only —
+ * CanopyNet has no realtime/websocket API, so there is no live socket here.
  */
 export function useWorkerTasksScreen() {
   const { user, token } = useAuth();
@@ -41,16 +28,6 @@ export function useWorkerTasksScreen() {
   const [activeFilter, setActiveFilter] = useState<
     'all' | 'pending' | 'in_progress' | 'completed'
   >('all');
-
-  const {
-    tasks: realtimeTasks,
-    connectionStatus,
-    error: connectionError,
-    clearError,
-  } = useRealtimeTasks(workerId, {
-    showAlertOnError: false,
-    authToken: token,
-  });
 
   const fetchJobs = useCallback(
     async (showSpinner = false) => {
@@ -70,12 +47,6 @@ export function useWorkerTasksScreen() {
   useEffect(() => {
     void fetchJobs(true);
   }, [fetchJobs]);
-
-  useEffect(() => {
-    for (const rt of realtimeTasks) {
-      upsertTask(realtimeToTask(rt));
-    }
-  }, [realtimeTasks, upsertTask]);
 
   useEffect(() => {
     const handler = (updated: Task) => {
@@ -107,11 +78,8 @@ export function useWorkerTasksScreen() {
   const allTasks = useMemo(() => {
     if (storeTasks.length > 0) return storeTasks;
     if (hasRealToken) return [];
-    const fromRealtime = realtimeTasks
-      .map(realtimeToTask)
-      .filter((t) => !mockTasks.some((i) => i.id === t.id));
-    return [...mockTasks, ...fromRealtime];
-  }, [storeTasks, hasRealToken, realtimeTasks]);
+    return mockTasks;
+  }, [storeTasks, hasRealToken]);
 
   return {
     workerId,
@@ -125,8 +93,5 @@ export function useWorkerTasksScreen() {
     refreshing,
     jobsError,
     onRefresh,
-    connectionStatus,
-    connectionError,
-    clearError,
   };
 }

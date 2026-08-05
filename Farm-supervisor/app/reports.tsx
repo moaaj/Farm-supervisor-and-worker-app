@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,77 +6,130 @@ import {
   ScrollView,
   TouchableOpacity,
   Dimensions,
+  ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useRouter } from 'expo-router';
+import { fetchTasks, type Task } from '@/services/taskService';
+import { fetchWorkers } from '@/services/workerService';
+import { fetchAreas } from '@/services/areaService';
 
 const { width } = Dimensions.get('window');
 
+const PERIODS = ['Today', 'This Week', 'This Month', 'This Quarter'] as const;
+type Period = (typeof PERIODS)[number];
+
+const PERIOD_DAYS: Record<Period, number> = {
+  Today: 1,
+  'This Week': 7,
+  'This Month': 30,
+  'This Quarter': 90,
+};
+
+const STATUS_ORDER = ['Pending', 'In Progress', 'Completed', 'Verified', 'Cancelled'] as const;
+const STATUS_COLORS: Record<string, string> = {
+  Pending: '#FF9800',
+  'In Progress': '#2196F3',
+  Completed: '#4CAF50',
+  Verified: '#00897B',
+  Cancelled: '#9E9E9E',
+};
+
+function withinPeriod(task: Task, period: Period): boolean {
+  const raw = task.created_at || task.start_date;
+  if (!raw) return true;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return true;
+  const days = PERIOD_DAYS[period];
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  return date.getTime() >= cutoff;
+}
+
 export default function ReportsScreen() {
   const router = useRouter();
-  const [selectedPeriod, setSelectedPeriod] = useState('This Week');
+  const [selectedPeriod, setSelectedPeriod] = useState<Period>('This Week');
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [workerCount, setWorkerCount] = useState(0);
+  const [areaCount, setAreaCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const periods = ['Today', 'This Week', 'This Month', 'This Quarter'];
+  const loadReportData = useCallback(async () => {
+    setError(null);
+    const [tasksRes, workersRes, areasRes] = await Promise.all([
+      fetchTasks(),
+      fetchWorkers(),
+      fetchAreas(),
+    ]);
+    if (tasksRes.success && tasksRes.data) {
+      setTasks(tasksRes.data);
+    } else {
+      setError(tasksRes.error || 'Failed to load task data');
+    }
+    setWorkerCount(workersRes.success && workersRes.data ? workersRes.data.length : 0);
+    setAreaCount(areasRes.success && areasRes.data ? areasRes.data.length : 0);
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
 
-  // Mock report data
-  const reportData = {
-    summary: {
-      totalTasks: 45,
-      completedTasks: 32,
-      activeWorkers: 8,
-      totalAssets: 15,
-      maintenanceDue: 3,
-      areasManaged: 5,
-    },
-    productivity: {
-      taskCompletionRate: 71,
-      averageTaskTime: 2.3,
-      workerEfficiency: 85,
-      assetUtilization: 78,
-    },
-    trends: {
-      tasksThisWeek: [5, 8, 12, 15, 18, 22, 25],
-      completionRate: [65, 68, 71, 73, 71, 69, 71],
-    },
-  };
+  useEffect(() => {
+    void loadReportData();
+  }, [loadReportData]);
 
-  const ReportCard = ({ 
-    title, 
-    value, 
-    subtitle, 
-    icon, 
-    color, 
-    trend 
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    void loadReportData();
+  }, [loadReportData]);
+
+  const periodTasks = useMemo(
+    () => tasks.filter((t) => withinPeriod(t, selectedPeriod)),
+    [tasks, selectedPeriod],
+  );
+
+  const stats = useMemo(() => {
+    const total = periodTasks.length;
+    const completed = periodTasks.filter((t) => t.status === 'Completed').length;
+    const verified = periodTasks.filter((t) => t.status === 'Verified').length;
+    const doneOrVerified = completed + verified;
+    const completionRate = total > 0 ? Math.round((doneOrVerified / total) * 100) : 0;
+    const verificationRate = doneOrVerified > 0 ? Math.round((verified / doneOrVerified) * 100) : 0;
+    const activeTasks = periodTasks.filter(
+      (t) => t.status === 'Pending' || t.status === 'In Progress',
+    );
+    const avgProgress = activeTasks.length
+      ? Math.round(
+          activeTasks.reduce((sum, t) => sum + (Number(t.progress) || 0), 0) / activeTasks.length,
+        )
+      : 0;
+    const statusBreakdown = STATUS_ORDER.map((status) => ({
+      status,
+      count: periodTasks.filter((t) => t.status === status).length,
+    }));
+    return { total, completed, verified, completionRate, verificationRate, avgProgress, statusBreakdown };
+  }, [periodTasks]);
+
+  const ReportCard = ({
+    title,
+    value,
+    subtitle,
+    icon,
+    color,
   }: {
     title: string;
     value: string | number;
     subtitle: string;
     icon: string;
     color: string;
-    trend?: string;
   }) => (
     <View style={[styles.reportCard, { backgroundColor: color + '10' }]}>
       <View style={styles.cardHeader}>
         <View style={[styles.cardIcon, { backgroundColor: color + '20' }]}>
           <IconSymbol name={icon} size={20} color={color} />
         </View>
-        {trend && (
-          <View style={styles.trendContainer}>
-            <IconSymbol 
-              name="house.fill" 
-              size={12} 
-              color={trend.startsWith('+') ? '#4CAF50' : '#F44336'} 
-            />
-            <Text style={[
-              styles.trendText,
-              { color: trend.startsWith('+') ? '#4CAF50' : '#F44336' }
-            ]}>
-              {trend}
-            </Text>
-          </View>
-        )}
       </View>
       <Text style={styles.cardValue}>{value}</Text>
       <Text style={styles.cardTitle}>{title}</Text>
@@ -91,29 +144,12 @@ export default function ReportsScreen() {
     </View>
   );
 
-  const SimpleBarChart = ({ data, color }: { data: number[]; color: string }) => (
-    <View style={styles.barChart}>
-      {data.map((value, index) => (
-        <View key={index} style={styles.barContainer}>
-          <View 
-            style={[
-              styles.bar, 
-              { 
-                height: (value / Math.max(...data)) * 60,
-                backgroundColor: color 
-              }
-            ]} 
-          />
-          <Text style={styles.barLabel}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'][index]}</Text>
-        </View>
-      ))}
-    </View>
-  );
+  const maxStatusCount = Math.max(1, ...stats.statusBreakdown.map((s) => s.count));
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar style="dark" />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -124,36 +160,33 @@ export default function ReportsScreen() {
           <IconSymbol name="chevron.left" size={24} color="#2E7D32" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Reports & Analytics</Text>
-        <TouchableOpacity
-          style={styles.exportButton}
-          activeOpacity={0.7}
-        >
-          <IconSymbol name="house.fill" size={20} color="#2E7D32" />
-        </TouchableOpacity>
+        <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#2E7D32']} tintColor="#2E7D32" />
+        }
+      >
         {/* Period Selection */}
         <View style={styles.periodContainer}>
-          <ScrollView 
-            horizontal 
+          <ScrollView
+            horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.periodScroll}
           >
-            {periods.map((period) => (
+            {PERIODS.map((period) => (
               <TouchableOpacity
                 key={period}
-                style={[
-                  styles.periodTab,
-                  selectedPeriod === period && styles.periodTabActive
-                ]}
+                style={[styles.periodTab, selectedPeriod === period && styles.periodTabActive]}
                 onPress={() => setSelectedPeriod(period)}
                 activeOpacity={0.7}
               >
-                <Text style={[
-                  styles.periodText,
-                  selectedPeriod === period && styles.periodTextActive
-                ]}>
+                <Text
+                  style={[styles.periodText, selectedPeriod === period && styles.periodTextActive]}
+                >
                   {period}
                 </Text>
               </TouchableOpacity>
@@ -161,139 +194,138 @@ export default function ReportsScreen() {
           </ScrollView>
         </View>
 
-        {/* Summary Cards */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📊 Overview</Text>
-          <View style={styles.cardsGrid}>
-            <ReportCard
-              title="Total Tasks"
-              value={reportData.summary.totalTasks}
-              subtitle="All assigned tasks"
-              icon="house.fill"
-              color="#2196F3"
-              trend="+12%"
-            />
-            <ReportCard
-              title="Completed"
-              value={reportData.summary.completedTasks}
-              subtitle="Tasks finished"
-              icon="house.fill"
-              color="#4CAF50"
-              trend="+8%"
-            />
-            <ReportCard
-              title="Active Workers"
-              value={reportData.summary.activeWorkers}
-              subtitle="Currently working"
-              icon="person.fill"
-              color="#FF9800"
-              trend="+2"
-            />
-            <ReportCard
-              title="Assets"
-              value={reportData.summary.totalAssets}
-              subtitle="Total equipment"
-              icon="house.fill"
-              color="#9C27B0"
-            />
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color="#2E7D32" />
           </View>
-        </View>
-
-        {/* Performance Metrics */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>⚡ Performance</Text>
-          <View style={styles.performanceGrid}>
-            <View style={styles.performanceCard}>
-              <View style={styles.performanceHeader}>
-                <Text style={styles.performanceTitle}>Task Completion Rate</Text>
-                <Text style={styles.performanceValue}>{reportData.productivity.taskCompletionRate}%</Text>
+        ) : (
+          <>
+            {error && (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorText}>{error}</Text>
               </View>
-              <View style={styles.progressBar}>
-                <View 
-                  style={[
-                    styles.progressFill, 
-                    { 
-                      width: `${reportData.productivity.taskCompletionRate}%`,
-                      backgroundColor: '#4CAF50'
-                    }
-                  ]} 
+            )}
+
+            {/* Summary Cards */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>📊 Overview</Text>
+              <View style={styles.cardsGrid}>
+                <ReportCard
+                  title="Total Tasks"
+                  value={stats.total}
+                  subtitle={selectedPeriod}
+                  icon="doc.text.fill"
+                  color="#2196F3"
+                />
+                <ReportCard
+                  title="Completed"
+                  value={stats.completed}
+                  subtitle="Awaiting endorsement"
+                  icon="checkmark.circle.fill"
+                  color="#4CAF50"
+                />
+                <ReportCard
+                  title="Verified"
+                  value={stats.verified}
+                  subtitle="Supervisor-endorsed"
+                  icon="checkmark.seal.fill"
+                  color="#00897B"
+                />
+                <ReportCard
+                  title="Active Workers"
+                  value={workerCount}
+                  subtitle="On the roster"
+                  icon="person.2.fill"
+                  color="#FF9800"
+                />
+                <ReportCard
+                  title="Areas Managed"
+                  value={areaCount}
+                  subtitle="Total areas"
+                  icon="map.fill"
+                  color="#9C27B0"
                 />
               </View>
             </View>
 
-            <View style={styles.performanceCard}>
-              <View style={styles.performanceHeader}>
-                <Text style={styles.performanceTitle}>Worker Efficiency</Text>
-                <Text style={styles.performanceValue}>{reportData.productivity.workerEfficiency}%</Text>
-              </View>
-              <View style={styles.progressBar}>
-                <View 
-                  style={[
-                    styles.progressFill, 
-                    { 
-                      width: `${reportData.productivity.workerEfficiency}%`,
-                      backgroundColor: '#2196F3'
-                    }
-                  ]} 
-                />
+            {/* Performance Metrics */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>⚡ Performance</Text>
+              <View style={styles.performanceGrid}>
+                <View style={styles.performanceCard}>
+                  <View style={styles.performanceHeader}>
+                    <Text style={styles.performanceTitle}>Task Completion Rate</Text>
+                    <Text style={styles.performanceValue}>{stats.completionRate}%</Text>
+                  </View>
+                  <View style={styles.progressBar}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${stats.completionRate}%`, backgroundColor: '#4CAF50' },
+                      ]}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.performanceCard}>
+                  <View style={styles.performanceHeader}>
+                    <Text style={styles.performanceTitle}>Verification Rate</Text>
+                    <Text style={styles.performanceValue}>{stats.verificationRate}%</Text>
+                  </View>
+                  <View style={styles.progressBar}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${stats.verificationRate}%`, backgroundColor: '#00897B' },
+                      ]}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.performanceCard}>
+                  <View style={styles.performanceHeader}>
+                    <Text style={styles.performanceTitle}>Avg. Progress (Active Tasks)</Text>
+                    <Text style={styles.performanceValue}>{stats.avgProgress}%</Text>
+                  </View>
+                  <View style={styles.progressBar}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${stats.avgProgress}%`, backgroundColor: '#2196F3' },
+                      ]}
+                    />
+                  </View>
+                </View>
               </View>
             </View>
 
-            <View style={styles.performanceCard}>
-              <View style={styles.performanceHeader}>
-                <Text style={styles.performanceTitle}>Asset Utilization</Text>
-                <Text style={styles.performanceValue}>{reportData.productivity.assetUtilization}%</Text>
-              </View>
-              <View style={styles.progressBar}>
-                <View 
-                  style={[
-                    styles.progressFill, 
-                    { 
-                      width: `${reportData.productivity.assetUtilization}%`,
-                      backgroundColor: '#FF9800'
-                    }
-                  ]} 
-                />
-              </View>
+            {/* Status Breakdown */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>📈 Task Status Breakdown</Text>
+              <ChartCard title={`${selectedPeriod} — ${stats.total} task(s)`}>
+                <View style={styles.barChart}>
+                  {stats.statusBreakdown.map(({ status, count }) => (
+                    <View key={status} style={styles.barContainer}>
+                      <Text style={styles.barCount}>{count}</Text>
+                      <View
+                        style={[
+                          styles.bar,
+                          {
+                            height: Math.max(4, (count / maxStatusCount) * 60),
+                            backgroundColor: STATUS_COLORS[status] || '#999',
+                          },
+                        ]}
+                      />
+                      <Text style={styles.barLabel} numberOfLines={1}>
+                        {status}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </ChartCard>
             </View>
-          </View>
-        </View>
-
-        {/* Charts */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📈 Trends</Text>
-          
-          <ChartCard title="Tasks Completed This Week">
-            <SimpleBarChart data={reportData.trends.tasksThisWeek} color="#4CAF50" />
-          </ChartCard>
-
-          <ChartCard title="Completion Rate Trend">
-            <SimpleBarChart data={reportData.trends.completionRate} color="#2196F3" />
-          </ChartCard>
-        </View>
-
-        {/* Quick Actions */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>🔧 Quick Actions</Text>
-          <View style={styles.actionsGrid}>
-            <TouchableOpacity style={styles.actionCard} activeOpacity={0.8}>
-              <IconSymbol name="house.fill" size={24} color="#2E7D32" />
-              <Text style={styles.actionText}>Export Report</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionCard} activeOpacity={0.8}>
-              <IconSymbol name="house.fill" size={24} color="#2E7D32" />
-              <Text style={styles.actionText}>Schedule Report</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionCard} activeOpacity={0.8}>
-              <IconSymbol name="house.fill" size={24} color="#2E7D32" />
-              <Text style={styles.actionText}>Custom Report</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionCard} activeOpacity={0.8}>
-              <IconSymbol name="house.fill" size={24} color="#2E7D32" />
-              <Text style={styles.actionText}>Share Report</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+          </>
+        )}
 
         <View style={styles.bottomSpacing} />
       </ScrollView>
@@ -329,16 +361,23 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#1A237E',
   },
-  exportButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#E8F5E8',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   scrollView: {
     flex: 1,
+  },
+  loadingContainer: {
+    paddingVertical: 60,
+    alignItems: 'center',
+  },
+  errorBanner: {
+    marginHorizontal: 24,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FFEBEE',
+  },
+  errorText: {
+    color: '#C62828',
+    fontSize: 13,
   },
   periodContainer: {
     backgroundColor: '#FFFFFF',
@@ -400,15 +439,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  trendContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  trendText: {
-    fontSize: 10,
-    fontWeight: 'bold',
   },
   cardValue: {
     fontSize: 24,
@@ -486,11 +516,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'flex-end',
-    height: 80,
+    height: 100,
   },
   barContainer: {
     alignItems: 'center',
     flex: 1,
+  },
+  barCount: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#333333',
+    marginBottom: 4,
   },
   bar: {
     width: 20,
@@ -498,33 +534,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   barLabel: {
-    fontSize: 12,
+    fontSize: 10,
     color: '#666666',
-  },
-  actionsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  actionCard: {
-    width: (width - 72) / 2,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  actionText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#333333',
-    marginTop: 8,
-    textAlign: 'center',
   },
   bottomSpacing: {
     height: 32,

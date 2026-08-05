@@ -28,6 +28,7 @@ export default function LoginScreen() {
   const [role, setRole] = useState<LoginRole>('admin');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [workerCode, setWorkerCode] = useState('');
   const [isFormValid, setIsFormValid] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -35,8 +36,12 @@ export default function LoginScreen() {
   const router = useRouter();
 
   useEffect(() => {
-    setIsFormValid(username.trim().length > 0 && password.length >= 1);
-  }, [username, password]);
+    setIsFormValid(
+      role === 'worker'
+        ? workerCode.trim().length > 0
+        : username.trim().length > 0 && password.length >= 1,
+    );
+  }, [role, username, password, workerCode]);
 
   const displayedError = errorMessage || error || '';
 
@@ -47,17 +52,28 @@ export default function LoginScreen() {
     }
   };
 
+  const handleSelectRole = (nextRole: LoginRole) => {
+    if (nextRole === role) return;
+    setRole(nextRole);
+    clearErrors();
+  };
+
   const handleLogin = async () => {
     if (!isFormValid || isLoading) return;
     clearError();
     setErrorMessage('');
 
-    const result = await login({ username: username.trim(), password });
+    const result = await login(
+      role === 'worker'
+        ? { username: workerCode.trim(), password: '', role: 'worker' }
+        : { username: username.trim(), password, role: 'supervisor' },
+    );
 
     if (result.success) {
       router.replace('/(tabs)');
     } else {
-      const message = result.message || 'Invalid username or password';
+      const message =
+        result.message || (role === 'worker' ? 'Invalid worker code' : 'Invalid username or password');
       setErrorMessage(message);
       if (Platform.OS === 'web') {
         window.alert(message);
@@ -94,7 +110,7 @@ export default function LoginScreen() {
             <View style={styles.toggle}>
               <TouchableOpacity
                 style={[styles.toggleBtn, role === 'admin' && styles.toggleBtnActive]}
-                onPress={() => setRole('admin')}
+                onPress={() => handleSelectRole('admin')}
                 activeOpacity={0.9}
               >
                 <Text style={[styles.toggleText, role === 'admin' && styles.toggleTextActive]}>
@@ -103,7 +119,7 @@ export default function LoginScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.toggleBtn, role === 'worker' && styles.toggleBtnActive]}
-                onPress={() => setRole('worker')}
+                onPress={() => handleSelectRole('worker')}
                 activeOpacity={0.9}
               >
                 <Text style={[styles.toggleText, role === 'worker' && styles.toggleTextActive]}>
@@ -114,35 +130,58 @@ export default function LoginScreen() {
 
             {displayedError ? <Text style={styles.errorText}>{displayedError}</Text> : null}
 
-            {/* Username */}
-            <Text style={styles.label}>USERNAME</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter your username"
-              placeholderTextColor="#9AA3B2"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={username}
-              onChangeText={(t) => {
-                setUsername(t);
-                clearErrors();
-              }}
-            />
+            {role === 'worker' ? (
+              /* Worker Code */
+              <>
+                <Text style={styles.label}>WORKER CODE</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your worker code"
+                  placeholderTextColor="#9AA3B2"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={workerCode}
+                  onChangeText={(t) => {
+                    setWorkerCode(t);
+                    clearErrors();
+                  }}
+                  onSubmitEditing={handleLogin}
+                  returnKeyType="go"
+                />
+              </>
+            ) : (
+              <>
+                {/* Username */}
+                <Text style={styles.label}>USERNAME</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your username"
+                  placeholderTextColor="#9AA3B2"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={username}
+                  onChangeText={(t) => {
+                    setUsername(t);
+                    clearErrors();
+                  }}
+                />
 
-            {/* Password */}
-            <Text style={styles.label}>PASSWORD</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter your password"
-              placeholderTextColor="#9AA3B2"
-              secureTextEntry
-              value={password}
-              onChangeText={(t) => {
-                setPassword(t);
-                clearErrors();
-              }}
-              onSubmitEditing={handleLogin}
-            />
+                {/* Password */}
+                <Text style={styles.label}>PASSWORD</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your password"
+                  placeholderTextColor="#9AA3B2"
+                  secureTextEntry
+                  value={password}
+                  onChangeText={(t) => {
+                    setPassword(t);
+                    clearErrors();
+                  }}
+                  onSubmitEditing={handleLogin}
+                />
+              </>
+            )}
 
             {/* Sign In */}
             <TouchableOpacity

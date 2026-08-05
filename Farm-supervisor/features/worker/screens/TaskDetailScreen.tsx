@@ -52,7 +52,6 @@ export default function TaskDetailScreen() {
     currentProgress,
     setCurrentProgress,
     taskNotes,
-    workPhotos,
     isUpdating,
     showProgressModal,
     setShowProgressModal,
@@ -336,7 +335,7 @@ export default function TaskDetailScreen() {
 
             <TouchableOpacity
               style={[styles.directionBtn, { backgroundColor: colors.primary }]}
-              onPress={() => router.push("/worker/map")}
+              onPress={() => router.push("/map")}
             >
               <IconSymbol name="arrow.right" size={18} color="#FFFFFF" />
             </TouchableOpacity>
@@ -472,188 +471,6 @@ export default function TaskDetailScreen() {
           </View>
         )}
 
-        {/* Photos Section */}
-        <View style={[styles.sectionHeader, { marginTop: Spacing.lg }]}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            📸 Work Photos ({workPhotos.length})
-          </Text>
-          <TouchableOpacity
-            style={[styles.addPhotoBtn, { backgroundColor: colors.primary }]}
-            onPress={() => router.push("/worker/upload")}
-          >
-            <IconSymbol name="plus" size={16} color="#FFF" />
-            <Text style={styles.addPhotoText}>Add</Text>
-          </TouchableOpacity>
-        </View>
-
-        {workPhotos.length === 0 ? (
-          <TouchableOpacity
-            style={[
-              styles.emptyPhotos,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-            onPress={() => router.push("/worker/upload")}
-          >
-            <IconSymbol name="camera.fill" size={40} color={colors.textMuted} />
-            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-              No photos yet
-            </Text>
-            <Text style={[styles.emptyHint, { color: colors.textMuted }]}>
-              Tap to upload work proof
-            </Text>
-          </TouchableOpacity>
-        ) : (
-          <View style={{ marginBottom: Spacing.xl }}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {workPhotos.map((photo) => (
-                <View key={photo.id} style={styles.photoContainer}>
-                  <Image
-                    source={{ uri: photo.imageUri }}
-                    style={styles.photoThumb}
-                  />
-                  {/* AI Verification Badge */}
-                  {photo.aiResult && (
-                    <View
-                      style={[
-                        styles.photoBadge,
-                        {
-                          backgroundColor: photo.aiResult.verified
-                            ? "#22c55e"
-                            : "#ef4444",
-                        },
-                      ]}
-                    >
-                      <Text style={styles.photoBadgeText}>
-                        {photo.aiResult.verified ? "✓" : "✗"}{" "}
-                        {photo.aiResult.confidence}%
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              ))}
-              <TouchableOpacity
-                style={[styles.addMorePhoto, { borderColor: colors.border }]}
-                onPress={() => router.push("/worker/upload")}
-              >
-                <IconSymbol name="plus" size={24} color={colors.primary} />
-                <Text style={[styles.addMoreText, { color: colors.primary }]}>
-                  Add More
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-
-            {/* Photo Details List */}
-            <View style={{ marginTop: Spacing.md }}>
-              {workPhotos.slice(0, 3).map((photo) => (
-                <View
-                  key={`detail-${photo.id}`}
-                  style={[
-                    styles.photoDetailCard,
-                    {
-                      backgroundColor: colors.card,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <Image
-                    source={{ uri: photo.imageUri }}
-                    style={styles.photoDetailThumb}
-                  />
-                  <View style={styles.photoDetailInfo}>
-                    <Text
-                      style={[
-                        styles.photoDetailCaption,
-                        { color: colors.text },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {photo.caption || "Work proof uploaded"}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.photoDetailTime,
-                        { color: colors.textMuted },
-                      ]}
-                    >
-                      {formatNoteTime(photo.timestamp)}
-                    </Text>
-                    <View style={styles.photoDetailBadges}>
-                      {photo.aiResult && (
-                        <View
-                          style={[
-                            styles.miniDetailBadge,
-                            {
-                              backgroundColor: photo.aiResult.verified
-                                ? "#22c55e20"
-                                : "#ef444420",
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.miniDetailBadgeText,
-                              {
-                                color: photo.aiResult.verified
-                                  ? "#22c55e"
-                                  : "#ef4444",
-                              },
-                            ]}
-                          >
-                            AI: {photo.aiResult.confidence}%
-                          </Text>
-                        </View>
-                      )}
-                      {photo.gpsVerified !== null && (
-                        <View
-                          style={[
-                            styles.miniDetailBadge,
-                            {
-                              backgroundColor: photo.gpsVerified
-                                ? "#3b82f620"
-                                : "#ef444420",
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.miniDetailBadgeText,
-                              {
-                                color: photo.gpsVerified
-                                  ? "#3b82f6"
-                                  : "#ef4444",
-                              },
-                            ]}
-                          >
-                            GPS: {photo.gpsVerified ? "✓" : "✗"}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-                </View>
-              ))}
-              {workPhotos.length > 3 && (
-                <TouchableOpacity
-                  style={[
-                    styles.viewAllPhotosBtn,
-                    { borderColor: colors.border },
-                  ]}
-                  onPress={() => router.push("/worker/upload")}
-                >
-                  <Text
-                    style={[
-                      styles.viewAllPhotosText,
-                      { color: colors.primary },
-                    ]}
-                  >
-                    View all {workPhotos.length} photos →
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-        )}
-
         <View style={{ height: 180 }} />
       </ScrollView>
 
@@ -680,34 +497,13 @@ export default function TaskDetailScreen() {
             <Text style={styles.completedText}>Task Completed! 🎉</Text>
           </View>
         ) : (
-          <>
-            <TouchableOpacity
-              style={[
-                styles.footerBtn,
-                styles.uploadBtn,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-              onPress={() => router.push("/worker/upload")}
-            >
-              <IconSymbol name="camera.fill" size={20} color={colors.primary} />
-              <Text
-                style={[
-                  styles.footerBtnTextSecondary,
-                  { color: colors.primary },
-                ]}
-              >
-                Upload Photo
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.footerBtn, styles.completeBtn]}
-              onPress={handleCompleteTask}
-            >
-              <IconSymbol name="checkmark.circle.fill" size={20} color="#FFF" />
-              <Text style={styles.footerBtnText}>Complete Task</Text>
-            </TouchableOpacity>
-          </>
+          <TouchableOpacity
+            style={[styles.footerBtn, styles.completeBtn]}
+            onPress={handleCompleteTask}
+          >
+            <IconSymbol name="checkmark.circle.fill" size={20} color="#FFF" />
+            <Text style={styles.footerBtnText}>Complete Task</Text>
+          </TouchableOpacity>
         )}
       </View>
 
@@ -1131,62 +927,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   addPhotoText: { color: "#FFF", fontSize: 13, fontWeight: "600" },
-  emptyPhotos: {
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    padding: Spacing.xl,
-    alignItems: "center",
-  },
   emptyText: { fontSize: FontSizes.md, marginTop: Spacing.md },
   emptyHint: { fontSize: FontSizes.sm, marginTop: 4 },
-  photoContainer: { position: "relative", marginRight: 10 },
-  photoThumb: { width: 140, height: 100, borderRadius: 12 },
-  photoBadge: {
-    position: "absolute",
-    bottom: 6,
-    right: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  photoBadgeText: { color: "#FFF", fontSize: 10, fontWeight: "700" },
-  addMorePhoto: {
-    width: 100,
-    height: 100,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderStyle: "dashed",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  addMoreText: { fontSize: 12, fontWeight: "600", marginTop: 4 },
-  photoDetailCard: {
-    flexDirection: "row",
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: "hidden",
-    marginBottom: 8,
-  },
-  photoDetailThumb: { width: 60, height: 60 },
-  photoDetailInfo: { flex: 1, padding: 10, justifyContent: "center" },
-  photoDetailCaption: { fontSize: 13, fontWeight: "600" },
-  photoDetailTime: { fontSize: 11, marginTop: 2 },
-  photoDetailBadges: { flexDirection: "row", gap: 6, marginTop: 4 },
-  miniDetailBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  miniDetailBadgeText: { fontSize: 10, fontWeight: "600" },
-  viewAllPhotosBtn: {
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: "center",
-    marginTop: 4,
-  },
-  viewAllPhotosText: { fontSize: 13, fontWeight: "600" },
 
   // Footer
   footer: {
@@ -1210,10 +952,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   startBtn: { backgroundColor: "#10a37f" },
-  uploadBtn: { borderWidth: 1 },
   completeBtn: { backgroundColor: "#22c55e" },
   footerBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
-  footerBtnTextSecondary: { fontSize: 15, fontWeight: "600" },
   completedBanner: {
     flex: 1,
     flexDirection: "row",
