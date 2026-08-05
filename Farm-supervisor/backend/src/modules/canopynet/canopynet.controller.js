@@ -9,7 +9,7 @@ const {
 const { CANOPYNET_ENDPOINT_GROUPS, usesApiPrefix, CANOPY_PATH_ALIASES } = require("./canopynet.paths");
 const { getAuthStatus } = require("./canopynetAuth");
 
-const CANOPY_BASE_URL = process.env.CANOPYNET_BASE_URL || "https://testcanopynet.bijokdev.com";
+const { CANOPY_BASE_URL } = require("./canopyBaseUrl");
 
 /**
  * Resolve `.`/`..` segments (e.g. "/phases/../workers") before the allowlist

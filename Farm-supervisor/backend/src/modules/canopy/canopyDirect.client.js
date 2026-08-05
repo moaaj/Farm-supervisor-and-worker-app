@@ -7,8 +7,8 @@
  * endpoints see the correct identity.
  */
 
-const CANOPY_BASE_URL =
-  process.env.CANOPYNET_BASE_URL || "https://testcanopynet.bijokdev.com";
+const logger = require("../../infra/logging/logger");
+const { CANOPY_BASE_URL } = require("../canopynet/canopyBaseUrl");
 
 // CanopyNet occasionally has slow/transient upstream hiccups (observed: a GET
 // that normally takes ~150ms taking 10s+ and coming back as a 502). Bound each
@@ -19,6 +19,14 @@ const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function hostnameOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
 }
 
 async function parseResponseBody(response) {
@@ -79,10 +87,34 @@ async function attemptRequest(method, url, headers, body) {
   }
 
   let response;
+  const startedAt = Date.now();
   try {
     response = await fetch(url, fetchOptions);
   } catch (err) {
     const timedOut = err?.name === "AbortError";
+    logger.error("canopynet_fetch_failed", {
+      client: "canopyDirect",
+      method,
+      url,
+      hostname: hostnameOf(url),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      elapsedMs: Date.now() - startedAt,
+      timedOut,
+      errName: err?.name,
+      errMessage: err?.message,
+      errCode: err?.code,
+      errErrno: err?.errno,
+      causeName: err?.cause?.name,
+      causeCode: err?.cause?.code,
+      causeMessage: err?.cause?.message,
+      causeErrno: err?.cause?.errno,
+      causeSyscall: err?.cause?.syscall,
+      causeHost: err?.cause?.hostname,
+      causeAddress: err?.cause?.address,
+      causePort: err?.cause?.port,
+      nestedCauseCode: err?.cause?.cause?.code,
+      nestedCauseMessage: err?.cause?.cause?.message,
+    });
     throw {
       status: 502,
       message: timedOut ? "CanopyNet request timed out" : "CanopyNet unreachable",

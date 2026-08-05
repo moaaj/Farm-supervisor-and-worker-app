@@ -22,6 +22,7 @@ const requestTimeout = require("./src/middleware/request-timeout");
 const errorHandler = require("./src/middleware/error-handler");
 const { apiRateLimit } = require("./src/middleware/rate-limit");
 const { warmCanopyNetAuth } = require("./src/modules/canopynet/canopynetAuth");
+const { CANOPY_BASE_URL } = require("./src/modules/canopynet/canopyBaseUrl");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -305,15 +306,29 @@ async function startServer() {
       },
       corsOrigins: allowedOrigins.length ? allowedOrigins : ["*"],
     });
-    void warmCanopyNetAuth().then((token) => {
-      if (token) {
-        logger.info("canopynet_auth_warmed", { authenticated: true });
-      } else if (process.env.CANOPYNET_EMAIL || process.env.CANOPYNET_USERNAME) {
-        logger.warn("canopynet_auth_warm_failed", {
-          hint: "Check CANOPYNET_EMAIL and CANOPYNET_PASSWORD in backend .env",
-        });
-      }
+    logger.info("canopynet_base_url_resolved", {
+      baseUrl: CANOPY_BASE_URL,
+      fromEnv: Boolean(process.env.CANOPYNET_BASE_URL),
     });
+    void warmCanopyNetAuth()
+      .then((token) => {
+        if (token) {
+          logger.info("canopynet_auth_warmed", { authenticated: true });
+        } else if (process.env.CANOPYNET_EMAIL || process.env.CANOPYNET_USERNAME) {
+          logger.warn("canopynet_auth_warm_failed", {
+            hint: "Check CANOPYNET_EMAIL and CANOPYNET_PASSWORD in backend .env",
+          });
+        }
+      })
+      .catch((error) => {
+        logger.warn("canopynet_auth_warm_failed", {
+          error: error?.message || "unknown",
+          errName: error?.name,
+          causeCode: error?.cause?.code,
+          causeMessage: error?.cause?.message,
+          hint: "CanopyNet warm-up failed; requests will retry on demand.",
+        });
+      });
   });
 }
 

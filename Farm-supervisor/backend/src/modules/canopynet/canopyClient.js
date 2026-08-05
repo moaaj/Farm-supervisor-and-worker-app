@@ -2,9 +2,8 @@ const {
   resolveCanopyAuthorization,
   invalidateCanopyToken,
 } = require("./canopynetAuth");
-
-const CANOPY_BASE_URL =
-  process.env.CANOPYNET_BASE_URL || "https://testcanopynet.bijokdev.com";
+const logger = require("../../infra/logging/logger");
+const { CANOPY_BASE_URL } = require("./canopyBaseUrl");
 
 // Same bounded-timeout + single-retry treatment as canopy/canopyDirect.client.js,
 // so a slow/transient CanopyNet hiccup on phases/blocks doesn't hang the request
@@ -14,6 +13,14 @@ const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function hostnameOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
 }
 
 async function parseResponseBody(response) {
@@ -98,9 +105,34 @@ async function canopyRequest(method, path, incomingReq, body, options = {}) {
   fetchOptions.signal = controller.signal;
 
   let response;
+  const startedAt = Date.now();
   try {
     response = await fetch(url, fetchOptions);
   } catch (err) {
+    logger.error("canopynet_fetch_failed", {
+      client: "canopyClient",
+      method,
+      url,
+      hostname: hostnameOf(url),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      elapsedMs: Date.now() - startedAt,
+      willRetry: Boolean(canRetryTransient),
+      timedOut: err?.name === "AbortError",
+      errName: err?.name,
+      errMessage: err?.message,
+      errCode: err?.code,
+      errErrno: err?.errno,
+      causeName: err?.cause?.name,
+      causeCode: err?.cause?.code,
+      causeMessage: err?.cause?.message,
+      causeErrno: err?.cause?.errno,
+      causeSyscall: err?.cause?.syscall,
+      causeHost: err?.cause?.hostname,
+      causeAddress: err?.cause?.address,
+      causePort: err?.cause?.port,
+      nestedCauseCode: err?.cause?.cause?.code,
+      nestedCauseMessage: err?.cause?.cause?.message,
+    });
     if (canRetryTransient) {
       await sleep(300);
       return canopyRequest(method, path, incomingReq, body, { ...options, isTransientRetry: true });
