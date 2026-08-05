@@ -1,6 +1,6 @@
 /**
  * Thin HTTP client that forwards the CALLING USER'S OWN CanopyNet JWT to the
- * real CanopyNet API (https://testcanopynet.bijokdev.com). Unlike
+ * real CanopyNet API (https://canopynet.bijokdev.com). Unlike
  * `canopynet/canopyClient.js` (which prefers a shared server-level service
  * account for read-only IoT telemetry), every request here is made as the
  * signed-in user so CanopyNet's own auth/tasks/workers/areas/attendance

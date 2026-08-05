@@ -1,5 +1,5 @@
 /**
- * CanopyNet API path catalog (https://testcanopynet.bijokdev.com).
+ * CanopyNet API path catalog (https://canopynet.bijokdev.com).
  * Endpoints marked NOT USED in CanopyNet docs are omitted.
  */
 const CANOPYNET_PATHS = {

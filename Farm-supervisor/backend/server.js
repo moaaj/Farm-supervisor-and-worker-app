@@ -76,7 +76,7 @@ app.use(requestLogger);
 
 // Import routes
 // NOTE: Per product decision, the app now ONLY calls the real CanopyNet API
-// (https://testcanopynet.bijokdev.com) for auth/tasks/workers/areas/phases/
+// (https://canopynet.bijokdev.com) for auth/tasks/workers/areas/phases/
 // blocks/attendance. The legacy Postgres-backed routers below are kept in
 // the repo (unmounted) for reference but are no longer wired up.
 // const tasksRoutes = require("./routes/tasks");

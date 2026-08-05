@@ -9,7 +9,9 @@
  */
 const logger = require("../../infra/logging/logger");
 
-const DEFAULT_CANOPY_BASE_URL = "https://testcanopynet.bijokdev.com";
+// The API host. Note `testcanopynet.bijokdev.com` is the web dashboard, which
+// only incidentally proxies /api — it is not the API and must not be used here.
+const DEFAULT_CANOPY_BASE_URL = "https://canopynet.bijokdev.com";
 
 /**
  * A shell that rewrites POSIX-looking arguments (Git Bash/MSYS) turns
