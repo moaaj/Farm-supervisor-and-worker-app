@@ -11,6 +11,24 @@ const logger = require("../../infra/logging/logger");
 
 const DEFAULT_CANOPY_BASE_URL = "https://testcanopynet.bijokdev.com";
 
+/**
+ * A shell that rewrites POSIX-looking arguments (Git Bash/MSYS) turns
+ * `https://host` into `C:\...\cwd\https:\host`. That mangled value still
+ * parses as a URL once a scheme is prepended (host becomes the drive letter),
+ * so reject anything that looks like a local filesystem path outright.
+ */
+function looksLikeFilesystemPath(value) {
+  return /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("\\\\") || value.includes("\\");
+}
+
+/** A real upstream host is dotted (or an explicit localhost), never a bare drive letter. */
+function isPlausibleHostname(hostname) {
+  if (!hostname) return false;
+  if (hostname === "localhost") return true;
+  if (!/^[a-zA-Z0-9._-]+$/.test(hostname)) return false;
+  return hostname.includes(".");
+}
+
 function sanitize(rawValue) {
   let value = String(rawValue).trim();
   // Strip a matching pair of surrounding quotes, e.g. "https://host" or 'https://host'.
@@ -36,17 +54,21 @@ function resolveCanopyBaseUrl(rawValue = process.env.CANOPYNET_BASE_URL) {
 
   const sanitized = sanitize(rawValue);
   let parsed = null;
-  try {
-    parsed = new URL(sanitized);
-  } catch {
-    parsed = null;
+  if (!looksLikeFilesystemPath(sanitized)) {
+    try {
+      parsed = new URL(sanitized);
+    } catch {
+      parsed = null;
+    }
   }
 
-  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+  const validProtocol = parsed?.protocol === "http:" || parsed?.protocol === "https:";
+  if (!parsed || !validProtocol || !isPlausibleHostname(parsed.hostname)) {
     logger.warn("canopynet_base_url_invalid", {
       rawValue: String(rawValue),
       sanitized,
       protocol: parsed?.protocol,
+      hostname: parsed?.hostname,
       fallback: DEFAULT_CANOPY_BASE_URL,
       hint: "CANOPYNET_BASE_URL is malformed; using the built-in default instead.",
     });
